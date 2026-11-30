@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VehicleRepository } from "./VehicleRepository";
 import type { EventWriter } from "./EventWriter";
+import type { PhotoStorage } from "./PhotoStorage";
+import { SupabasePhotoStorage } from "./SupabasePhotoStorage";
 import { FixtureVehicleRepository } from "./FixtureVehicleRepository";
 import { SupabaseVehicleRepository } from "./SupabaseVehicleRepository";
 import { SupabaseEventWriter } from "./SupabaseEventWriter";
@@ -49,6 +51,11 @@ export function createEventWriter(client: SupabaseClient): EventWriter {
   return new SupabaseEventWriter(client);
 }
 
+/** Fotos do odômetro: também por requisição, com a sessão do membro. */
+export function createPhotoStorage(client: SupabaseClient): PhotoStorage {
+  return new SupabasePhotoStorage(client);
+}
+
 // Costuras sem estado por requisição: uma instância serve o processo todo.
 // Trocar de implementação (consulta online da nota, leitor por LLM, bureau
 // real) é mudar uma linha aqui; a tela não percebe.
@@ -81,3 +88,4 @@ export type {
 } from "./FiscalDocValidator";
 export type { RiskBureau } from "./RiskBureau";
 export type { OdometerReader } from "@/lib/odometer/OdometerReader";
+export type { PhotoStorage, StoredPhotoCheck } from "./PhotoStorage";

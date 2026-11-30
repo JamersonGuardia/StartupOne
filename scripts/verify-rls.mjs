@@ -121,6 +121,13 @@ await a.supabase.storage.from("odometer-photos")
   .upload(`${a.org.id}/${VIN}/${photoA2.hash}.jpg`, photoA2.bytes, { contentType: "image/jpeg" });
 const forged = await b.supabase.from("vehicle_events").insert(serviceEvent(a.org.id, km + 10, photoA2));
 check("outra organização não grava em nome de A (RLS)", forged.error?.code === "42501");
+const intruder = fakePhoto();
+check("outra organização não envia foto na pasta de A",
+  (await b.supabase.storage.from("odometer-photos")
+    .upload(`${a.org.id}/${VIN}/${intruder.hash}.jpg`, intruder.bytes, { contentType: "image/jpeg" })).error);
+check("outra organização não obtém URL assinada na pasta de A",
+  (await b.supabase.storage.from("odometer-photos")
+    .createSignedUploadUrl(`${a.org.id}/${VIN}/${intruder.hash}.jpg`)).error);
 check("outra organização não lê a foto de A",
   (await b.supabase.storage.from("odometer-photos").download(`${a.org.id}/${VIN}/${photo.hash}.jpg`)).error);
 const photoB = fakePhoto();
