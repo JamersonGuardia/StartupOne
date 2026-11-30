@@ -10,6 +10,10 @@ import type { FiscalDocValidator } from "./FiscalDocValidator";
 import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
 import type { RiskBureau } from "./RiskBureau";
 import { FixtureRiskBureau } from "./FixtureRiskBureau";
+import type { ListingRepository } from "./ListingRepository";
+import { SupabaseListingRepository } from "./SupabaseListingRepository";
+import type { ReportViewRecorder } from "./ReportViewRecorder";
+import { SupabaseReportViewRecorder } from "./SupabaseReportViewRecorder";
 import {
   TesseractOdometerReader,
   type OdometerReader,
@@ -57,6 +61,17 @@ export const fiscalDocValidator: FiscalDocValidator =
 export const odometerReader: OdometerReader = new TesseractOdometerReader();
 export const riskBureau: RiskBureau = new FixtureRiskBureau();
 
+// Anúncio pelo link e contagem de visualizações. Sem Supabase (fixtures)
+// não há anúncio nem onde contar: as duas costuras viram no-op.
+const hasSupabase =
+  url !== undefined && url !== "" && anonKey !== undefined && anonKey !== "";
+export const listingRepository: ListingRepository = hasSupabase
+  ? new SupabaseListingRepository(url, anonKey)
+  : { findByShareToken: async () => null };
+export const reportViewRecorder: ReportViewRecorder = hasSupabase
+  ? new SupabaseReportViewRecorder(url, anonKey)
+  : { record: () => undefined };
+
 /** Leitura dos eventos da própria organização — também por requisição. */
 export function createOrganizationEventsReader(
   client: SupabaseClient,
@@ -80,4 +95,7 @@ export type {
   FiscalDocValidator,
 } from "./FiscalDocValidator";
 export type { RiskBureau } from "./RiskBureau";
+export type { ListingRepository, PublicListing } from "./ListingRepository";
+export { isShareToken } from "./ListingRepository";
+export type { ReportViewRecorder, ReportViewVia } from "./ReportViewRecorder";
 export type { OdometerReader } from "@/lib/odometer/OdometerReader";

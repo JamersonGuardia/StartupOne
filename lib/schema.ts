@@ -118,3 +118,17 @@ const _assertSchemaMatchesDomain: VehicleHistory extends SchemaOutput
     : never
   : never = true;
 void _assertSchemaMatchesDomain;
+
+/**
+ * Linha devolvida pela RPC `get_listing_by_token`. Só o que a página pública
+ * mostra; preço pedido vem nulo quando o anúncio já foi vendido.
+ */
+export const publicListingRowSchema = z.object({
+  vin: z.string().refine(isValidVin, "VIN inválido"),
+  plate: z.string().refine(isValidPlate, "placa inválida"),
+  status: z.enum(["active", "sold"]),
+  asking_price: z.number().positive().nullable(),
+  dealer_name: z.string().min(1),
+  dealer_city: z.string(),
+  dealer_state: z.string(),
+});
