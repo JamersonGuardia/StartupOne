@@ -23,6 +23,7 @@ function eventRow(change: Partial<VehicleEventRow> = {}): VehicleEventRow {
     fiscal_doc_key: null,
     fiscal_doc_emitter_cnpj: null,
     fiscal_doc_cnpj_mismatch: false,
+    fiscal_doc_status: "not_provided",
     odometer_photo_hash: null,
     odometer_ocr_match: null,
     ...change,
@@ -76,6 +77,7 @@ describe("toVehicleHistory (modelo v2)", () => {
       eventRow({
         fiscal_doc_kind: "nfse",
         fiscal_doc_key: "1".repeat(50),
+        fiscal_doc_status: "structure_valid",
         odometer_photo_hash: "a".repeat(64),
         odometer_ocr_match: "match",
       }),
@@ -96,5 +98,25 @@ describe("toVehicleHistory (modelo v2)", () => {
       eventRow({ id: "a", service_date: "2024-06-01" }),
     ]).events;
     expect(events.map((e) => e.id)).toEqual(["a", "b"]);
+  });
+
+  it("ignora tipos de evento que o relatório ainda não exibe, sem derrubar o histórico", () => {
+    const events = parse([
+      eventRow({ id: "a" }),
+      eventRow({ id: "b", event_type: "stock_entry", service_type: null }),
+    ]).events;
+    expect(events.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("não mostra como evidência uma nota cancelada", () => {
+    const [event] = parse([
+      eventRow({
+        fiscal_doc_kind: "nfse",
+        fiscal_doc_key: "1".repeat(50),
+        fiscal_doc_status: "cancelled",
+        odometer_photo_hash: "a".repeat(64),
+      }),
+    ]).events;
+    expect(event.evidence).toBeUndefined();
   });
 });

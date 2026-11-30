@@ -20,6 +20,7 @@ export interface VehicleEventRow {
   fiscal_doc_key: string | null;
   fiscal_doc_emitter_cnpj: string | null;
   fiscal_doc_cnpj_mismatch: boolean;
+  fiscal_doc_status: string;
   odometer_photo_hash: string | null;
   odometer_ocr_match: string | null;
 }
@@ -46,6 +47,23 @@ export interface VehicleRow {
 }
 
 /**
+ * Tipos de evento que o domínio já representa. Estoque e vistoria entram no
+ * livro antes de o relatório saber exibi-los; um único evento desses não pode
+ * fazer o Zod recusar o histórico inteiro e derrubar o relatório do carro.
+ */
+const DOMAIN_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "service",
+  "initial_registration",
+  "ownership_transfer",
+]);
+
+/** Nota cancelada ou inexistente não é evidência: só estrutura válida ou confirmada. */
+const EVIDENCE_STATUSES: ReadonlySet<string> = new Set([
+  "structure_valid",
+  "confirmed",
+]);
+
+/**
  * No banco, `event_type` separa serviço de registro inicial e transferência;
  * no domínio os três ainda dividem `serviceType`. Os demais tipos de evento
  * (estoque, vistoria) só chegam ao domínio quando o relatório v2 os exibir.
@@ -60,6 +78,7 @@ function toServiceType(row: VehicleEventRow): string {
 function toEvidence(row: VehicleEventRow): object {
   if (
     row.fiscal_doc_kind === "none" ||
+    !EVIDENCE_STATUSES.has(row.fiscal_doc_status) ||
     row.fiscal_doc_key === null ||
     row.odometer_photo_hash === null
   ) {
@@ -99,7 +118,8 @@ export function toVehicleEvent(row: VehicleEventRow): object {
 }
 
 export function toVehicleHistory(row: VehicleRow): unknown {
-  const events = [...row.vehicle_events]
+  const events = row.vehicle_events
+    .filter((event) => DOMAIN_EVENT_TYPES.has(event.event_type))
     .sort((a, b) => a.service_date.localeCompare(b.service_date))
     .map(toVehicleEvent);
 
