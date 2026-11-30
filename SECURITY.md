@@ -104,3 +104,54 @@ versões estáveis mais recentes (minimatch via ESLint; postcss embutido no Next
 sharp/libvips). Não afetam o runtime desta PoC local e as "correções" do npm exigiriam
 downgrades quebrados (ex.: `next@9`). Decisão: **não** rodar `npm audit fix --force`;
 reavaliar a cada atualização de dependências.
+
+## Retenção e reset da demonstração
+
+- **Retenção (spec §8, migration `0017`):** `search_log` e `report_views` viram contagem mensal
+  (`search_log_mensal`, `report_views_mensal`, só a plataforma lê) após 13 meses e a linha bruta
+  é apagada; `vehicle_interest` some após 12 meses. Roda todo dia às 03:30 de Brasília pelo
+  `pg_cron` (job `lastro-retencao`). Conferir com `select * from cron.job;`. `idempotency_keys`
+  (24 h) entra quando a tabela existir.
+- **Reset da demonstração (`scripts/reset-demo.mjs`):** devolve staging/demo ao seed, só com
+  `LASTRO_DEMO_RESET_CONFIRM` igual ao ref do projeto e nunca no ref de `LASTRO_PRODUCTION_REF`.
+  Usa a senha do banco, na máquina de uma pessoa; nunca chave na aplicação. O livro é
+  append-only para o app, mas quem tem a senha do banco consegue apagá-lo: é essa janela que a
+  migração futura para um registro on-chain fecha (`ARCHITECTURE.md`). As fotos do bucket
+  `odometer-photos` se apagam pelo painel (Storage API), não pelo script.
+
+## Rotação de chaves
+
+Rodar a cada 90 dias, na saída de alguém do time ou diante de qualquer suspeita de vazamento.
+
+1. **Chave publicável (`sb_publishable_…`):** criar uma nova em *Project Settings → API Keys*,
+   trocar `NEXT_PUBLIC_SUPABASE_*` na Vercel (Preview e Production), publicar, conferir o site e
+   só então revogar a antiga. Ela não dá acesso sozinha (quem protege é a RLS), mas sai do ar
+   junto com quem a copiou.
+2. **Chaves de assinatura de JWT:** em *JWT Signing Keys*, criar a chave nova como *standby*,
+   promovê-la a atual, esperar o tempo de vida dos tokens (1 h por padrão) e revogar a anterior.
+   Sessões assinadas pela chave revogada caem e o usuário entra de novo.
+3. **Segredo do Turnstile:** gerar um novo no painel da Cloudflare, atualizar a variável de
+   servidor na Vercel, publicar e conferir o formulário; o segredo antigo deixa de valer na hora.
+4. **Senha do banco:** *Database Settings → Reset database password*; atualizar o `DATABASE_URL`
+   de quem roda migrations e scripts de administração (cofre de senhas, nunca no git). A
+   aplicação não usa essa senha, então não há deploy a fazer.
+5. Registrar a data da rotação e quem fez. Nunca colar chave em issue, PR, chat ou log.
+
+## Checklist de produção do Supabase
+
+Conferir antes do primeiro uso comercial e a cada mudança de plano:
+
+- [ ] **RLS ligada em todas as tabelas** de `public` e `audit` (o *Security Advisor* sem alertas);
+      `npm run verify:rls` verde contra staging.
+- [ ] **MFA obrigatório** para toda escrita (já exigido por `has_mfa()`) e TOTP habilitado no Auth.
+- [ ] **SMTP próprio** configurado (o SMTP padrão do Supabase tem limite baixo e não é para produção).
+- [ ] **Confirmação de e-mail** ligada; autocadastro desligado (entrada só por convite).
+- [ ] **Política de senha:** mínimo de 12 caracteres, com letras, números e símbolos.
+- [ ] **Proteção contra senha vazada** (HaveIBeenPwned) ligada.
+- [ ] **Rate limits do Auth** revisados (e-mail, OTP, verificação, renovação de token).
+- [ ] **Backups:** diários conferidos; **decisão sobre PITR** registrada (custo × perda máxima aceitável).
+- [ ] **Restrições de rede:** acesso direto ao Postgres limitado aos IPs de quem administra;
+      SSL obrigatório.
+- [ ] **`pg_cron`** com o job `lastro-retencao` ativo.
+- [ ] Nenhuma chave `service_role`/`sb_secret` na Vercel nem no repositório.
+- [ ] `LASTRO_PRODUCTION_REF` definido na máquina de quem roda o reset da demonstração.
