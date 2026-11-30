@@ -5,14 +5,17 @@ import { redirect } from "next/navigation";
 import { classifyIdentifier } from "@/domain/plate";
 import { evaluateServiceEntry } from "@/domain/serviceEntry";
 import { compareOdometerReading } from "@/domain/odometerReading";
-import { OfflineNfeValidator } from "@/lib/nfe/NfeValidator";
-import { TesseractOdometerReader } from "@/lib/odometer/OdometerReader";
 import { serviceFormSchema } from "@/lib/oficina/formSchema";
 import { describePhotoRejection, describeRejection } from "@/lib/oficina/messages";
 import { inspectOdometerPhoto } from "@/lib/oficina/photo";
 import { getAuthenticatedWorkshop } from "@/lib/oficina/session";
 import { uploadOdometerPhoto } from "@/lib/oficina/upload";
-import { createServiceRecordWriter, vehicleRepository } from "@/lib/repository";
+import {
+  createServiceRecordWriter,
+  fiscalDocValidator,
+  odometerReader,
+  vehicleRepository,
+} from "@/lib/repository";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export interface RegisterState {
@@ -75,9 +78,10 @@ export async function registerServiceAction(
     return { errors: decision.rejections.map(describeRejection) };
   }
 
-  // Passa pelo seam da NF-e: hoje offline, amanhã SEFAZ, sem mudar esta tela.
-  const nfe = await new OfflineNfeValidator().validate(decision.nfeKey);
-  if (!nfe.valid) {
+  // Passa pela costura do documento fiscal: hoje offline, no piloto online,
+  // sem mudar esta tela.
+  const fiscalDoc = await fiscalDocValidator.validate(decision.nfeKey);
+  if (!fiscalDoc.valid) {
     return { errors: ["Chave da NF-e inválida."] };
   }
 
@@ -100,7 +104,7 @@ export async function registerServiceAction(
 
   // Confere se o número na foto bate com o digitado. Best-effort: leitura
   // impossível não impede o registro, só deixa de atestar a correspondência.
-  const reading = await new TesseractOdometerReader().read(photo.bytes);
+  const reading = await odometerReader.read(photo.bytes);
   const comparison = compareOdometerReading(parsed.data.odometerKm, reading);
 
   const result = await createServiceRecordWriter(supabase).recordService({

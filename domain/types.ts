@@ -31,6 +31,8 @@ export type AttestorType =
   | "inspection"
   /** Órgão de registro (Detran/RENAVE) — atesta transferência de propriedade. */
   | "registry"
+  /** Loja de seminovos: atesta a entrada e a saída do carro no estoque. */
+  | "reseller"
   | "owner";
 
 /**
@@ -74,8 +76,11 @@ export type ServiceItem =
  * nota fiscal e a uma foto, e não pode mais desfazer isso (ver SECURITY.md).
  */
 export interface ServiceEvidence {
-  nfeKey: string;
-  emitterCnpj: string;
+  /** NF-e (peças, 44 dígitos) ou NFS-e nacional (mão de obra, 50 dígitos). */
+  fiscalDocKind: "nfe" | "nfse";
+  fiscalDocKey: string;
+  /** CNPJ embutido na chave da NF-e; a NFS-e não o traz, então é null. */
+  emitterCnpj: string | null;
   /** Emitente da nota difere do CNPJ da oficina que registrou. */
   cnpjMismatch: boolean;
   /** sha256 da foto do odômetro; a imagem em si não é pública. */

@@ -6,7 +6,7 @@ import { prepareVariants, type VariantName } from "./preprocess";
 
 /**
  * Leitura do km na foto do odômetro, atrás de uma interface — mesmo padrão
- * do NfeValidator e do VehicleRepository.
+ * do FiscalDocValidator e do VehicleRepository. Composto em lib/repository/index.ts.
  *
  * HOJE (`TesseractOdometerReader`): OCR local, sem serviço externo nem custo
  * por chamada. Tenta variantes da mesma imagem (crua, contraste, invertida,

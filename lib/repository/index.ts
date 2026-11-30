@@ -6,6 +6,14 @@ import { SupabaseVehicleRepository } from "./SupabaseVehicleRepository";
 import { SupabaseServiceRecordWriter } from "./SupabaseServiceRecordWriter";
 import type { WorkshopRecordsReader } from "./WorkshopRecordsReader";
 import { SupabaseWorkshopRecordsReader } from "./SupabaseWorkshopRecordsReader";
+import type { FiscalDocValidator } from "./FiscalDocValidator";
+import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
+import type { RiskBureau } from "./RiskBureau";
+import { FixtureRiskBureau } from "./FixtureRiskBureau";
+import {
+  TesseractOdometerReader,
+  type OdometerReader,
+} from "@/lib/odometer/OdometerReader";
 
 // ── PONTO DE COMPOSIÇÃO ─────────────────────────────────────────────────
 // O ÚNICO lugar do sistema que decide qual implementação de
@@ -43,6 +51,14 @@ export function createServiceRecordWriter(
   return new SupabaseServiceRecordWriter(client);
 }
 
+// Costuras sem estado por requisição: uma instância serve o processo todo.
+// Trocar de implementação (consulta online da nota, leitor por LLM, bureau
+// real) é mudar uma linha aqui; a tela não percebe.
+export const fiscalDocValidator: FiscalDocValidator =
+  new OfflineFiscalDocValidator();
+export const odometerReader: OdometerReader = new TesseractOdometerReader();
+export const riskBureau: RiskBureau = new FixtureRiskBureau();
+
 /** Leitura dos registros da própria oficina — também por requisição. */
 export function createWorkshopRecordsReader(
   client: SupabaseClient,
@@ -56,3 +72,10 @@ export type {
   WorkshopRecordsReader,
   WorkshopRecordSummary,
 } from "./WorkshopRecordsReader";
+export type {
+  FiscalDocStatus,
+  FiscalDocValidation,
+  FiscalDocValidator,
+} from "./FiscalDocValidator";
+export type { RiskBureau } from "./RiskBureau";
+export type { OdometerReader } from "@/lib/odometer/OdometerReader";

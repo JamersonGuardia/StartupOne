@@ -60,6 +60,7 @@ export const ATTESTOR_LABELS: Record<AttestorType, string> = {
   independent_workshop: "Oficina independente",
   inspection: "Vistoria",
   registry: "Órgão de registro",
+  reseller: "Loja de seminovos",
   owner: "Proprietário",
 };
 

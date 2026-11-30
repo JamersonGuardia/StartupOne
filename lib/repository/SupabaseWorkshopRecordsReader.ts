@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ServiceType } from "@/domain/types";
-import { toRecordedAt } from "./supabaseMapper";
 import type {
   WorkshopRecordsReader,
   WorkshopRecordSummary,
@@ -27,6 +26,13 @@ interface Row {
     model: string;
     model_year: number;
   } | null;
+}
+
+// A coluna `recorded_at` de service_records é `date`; o resumo usa instante.
+// Meio-dia de Brasília cai no mesmo dia civil em qualquer fuso de leitura.
+// Some no A6, quando esta leitura passar para vehicle_events.
+function toRecordedAt(day: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day}T12:00:00-03:00` : day;
 }
 
 function toSummary(row: Row): WorkshopRecordSummary {

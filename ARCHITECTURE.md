@@ -60,9 +60,9 @@ A escrita tem a **própria costura**, com a mesma filosofia da leitura:
         ├── SupabaseServiceRecordWriter → Postgres + RLS      (AGORA)
         └── OnChainServiceRecordWriter  → grava na chain      (FUTURO)
 
-  NfeValidator.validate()               [SEAM DA NOTA FISCAL]
-        ├── OfflineNfeValidator → formato + dígito verificador (AGORA)
-        └── SefazNfeValidator   → consulta o webservice real   (FUTURO)
+  FiscalDocValidator.validate()         [COSTURA DO DOCUMENTO FISCAL]
+        ├── OfflineFiscalDocValidator → NF-e (DV) e NFS-e (tamanho) (AGORA)
+        └── consulta online da nota   → ConsultarNFe / NFS-e nacional (PILOTO, C13)
 
   OdometerReader.read()                 [SEAM DA LEITURA DA FOTO]
         ├── TesseractOdometerReader → OCR local, best-effort   (AGORA)
@@ -82,7 +82,7 @@ porque a pergunta é outra: não é "a vida deste veículo", é "o que eu regist
 
 Nenhuma das duas implementações futuras muda a tela: a tela fala com as
 interfaces em [lib/repository/ServiceRecordWriter.ts](lib/repository/ServiceRecordWriter.ts)
-e [lib/nfe/NfeValidator.ts](lib/nfe/NfeValidator.ts). O writer é criado por
+e [lib/repository/FiscalDocValidator.ts](lib/repository/FiscalDocValidator.ts). O writer é criado por
 requisição (`createServiceRecordWriter`), porque cada gravação usa a sessão da
 oficina autenticada — diferente da leitura, que é um singleton.
 
@@ -93,7 +93,7 @@ formulário → Server Action (app/oficina/registrar/actions.ts)
   → getAuthenticatedWorkshop()          [identidade vem do servidor]
   → serviceFormSchema (Zod)             [forma da entrada]
   → domain/serviceEntry.ts              [regra pura: km, NF-e, CNPJ]
-  → NfeValidator                        [seam]
+  → FiscalDocValidator                  [costura]
   → inspectOdometerPhoto()              [tipo, tamanho, magic number, sha256]
   → uploadOdometerPhoto()               [bucket privado, caminho = hash]
   → ServiceRecordWriter.recordService() [A COSTURA]

@@ -1,23 +1,25 @@
 /**
- * Tradução entre o formato do banco (snake_case) e o do domínio (camelCase).
- * Isolado do repositório para manter os dois arquivos pequenos e testáveis.
- * A validação Zod acontece DEPOIS deste mapeamento.
+ * Tradução entre o formato do banco (snake_case, modelo v2) e o do domínio
+ * (camelCase). Isolado do repositório para manter os dois arquivos pequenos
+ * e testáveis. A validação Zod acontece DEPOIS deste mapeamento.
  */
 
-export interface ServiceRecordRow {
+export interface VehicleEventRow {
   id: string;
+  event_type: string;
+  service_type: string | null;
   service_date: string;
   recorded_at: string;
   odometer_km: number;
-  workshop: string;
-  attestor: string;
-  service_type: string;
-  description: string | null;
-  service_items: string[] | null;
+  attestor_type: string;
+  attestor_name: string;
+  description: string;
+  service_items: string[];
   next_service_km: number | null;
-  nfe_key: string | null;
-  nfe_emitter_cnpj: string | null;
-  nfe_cnpj_mismatch: boolean | null;
+  fiscal_doc_kind: string;
+  fiscal_doc_key: string | null;
+  fiscal_doc_emitter_cnpj: string | null;
+  fiscal_doc_cnpj_mismatch: boolean;
   odometer_photo_hash: string | null;
   odometer_ocr_match: string | null;
 }
@@ -27,9 +29,9 @@ export interface RecallRow {
   code: string;
   announced_at: string;
   system: string;
-  description: string | null;
+  description: string;
   status: string;
-  resolved_by_record_id: string | null;
+  resolved_by_event_id: string | null;
 }
 
 export interface VehicleRow {
@@ -39,71 +41,79 @@ export interface VehicleRow {
   model: string;
   model_year: number;
   color: string;
-  service_records: ServiceRecordRow[];
+  vehicle_events: VehicleEventRow[];
   recalls: RecallRow[];
 }
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
- * No esquema atual `recorded_at` é `date`; no modelo v2 passa a `timestamptz`.
- * Um dia sem hora vira o meio-dia de Brasília, instante que cai no mesmo dia
- * civil em qualquer fuso em que for lido. O carimbo completo passa intacto.
+ * No banco, `event_type` separa serviço de registro inicial e transferência;
+ * no domínio os três ainda dividem `serviceType`. Os demais tipos de evento
+ * (estoque, vistoria) só chegam ao domínio quando o relatório v2 os exibir.
  */
-export function toRecordedAt(value: string): string {
-  return DATE_ONLY.test(value) ? `${value}T12:00:00-03:00` : value;
+function toServiceType(row: VehicleEventRow): string {
+  return row.event_type === "service" && row.service_type !== null
+    ? row.service_type
+    : row.event_type;
+}
+
+/** Evidência só existe em evento com nota e foto, gravado pela ponta de escrita. */
+function toEvidence(row: VehicleEventRow): object {
+  if (
+    row.fiscal_doc_kind === "none" ||
+    row.fiscal_doc_key === null ||
+    row.odometer_photo_hash === null
+  ) {
+    return {};
+  }
+  return {
+    evidence: {
+      fiscalDocKind: row.fiscal_doc_kind,
+      fiscalDocKey: row.fiscal_doc_key,
+      emitterCnpj: row.fiscal_doc_emitter_cnpj,
+      cnpjMismatch: row.fiscal_doc_cnpj_mismatch,
+      photoHash: row.odometer_photo_hash,
+      ...(row.odometer_ocr_match === null
+        ? {}
+        : { photoReading: row.odometer_ocr_match }),
+    },
+  };
+}
+
+export function toVehicleEvent(row: VehicleEventRow): object {
+  return {
+    id: row.id,
+    date: row.service_date,
+    recordedAt: row.recorded_at,
+    odometerKm: row.odometer_km,
+    workshop: row.attestor_name,
+    attestor: row.attestor_type,
+    serviceType: toServiceType(row),
+    description: row.description,
+    // Lista vazia no banco vira ausência no domínio: "sem itens informados".
+    ...(row.service_items.length > 0 ? { items: row.service_items } : {}),
+    ...(row.next_service_km === null
+      ? {}
+      : { nextServiceKm: row.next_service_km }),
+    ...toEvidence(row),
+  };
 }
 
 export function toVehicleHistory(row: VehicleRow): unknown {
-  const events = [...row.service_records]
+  const events = [...row.vehicle_events]
     .sort((a, b) => a.service_date.localeCompare(b.service_date))
-    .map((record) => ({
-      id: record.id,
-      date: record.service_date,
-      recordedAt: toRecordedAt(record.recorded_at),
-      odometerKm: record.odometer_km,
-      workshop: record.workshop,
-      attestor: record.attestor,
-      serviceType: record.service_type,
-      description: record.description ?? "",
-      // Array vazio no banco vira ausência no domínio: "sem itens
-      // informados" e "lista vazia" são a mesma coisa aqui.
-      ...(record.service_items !== null && record.service_items.length > 0
-        ? { items: record.service_items }
-        : {}),
-      ...(record.next_service_km === null
-        ? {}
-        : { nextServiceKm: record.next_service_km }),
-      // Evidência só existe em registro gravado pela ponta de escrita; os
-      // registros históricos (concessionária, vistoria) não têm.
-      ...(record.nfe_key !== null &&
-      record.nfe_emitter_cnpj !== null &&
-      record.odometer_photo_hash !== null
-        ? {
-            evidence: {
-              nfeKey: record.nfe_key,
-              emitterCnpj: record.nfe_emitter_cnpj,
-              cnpjMismatch: record.nfe_cnpj_mismatch === true,
-              photoHash: record.odometer_photo_hash,
-              ...(record.odometer_ocr_match === null
-                ? {}
-                : { photoReading: record.odometer_ocr_match }),
-            },
-          }
-        : {}),
-    }));
+    .map(toVehicleEvent);
 
   const recalls = row.recalls.map((recall) => ({
     id: recall.id,
     code: recall.code,
     announcedAt: recall.announced_at,
     system: recall.system,
-    description: recall.description ?? "",
+    description: recall.description,
     status: recall.status,
     // Zod rejeita `null` num campo opcional; ausência precisa ser undefined.
-    ...(recall.resolved_by_record_id === null
+    ...(recall.resolved_by_event_id === null
       ? {}
-      : { resolvedByRecordId: recall.resolved_by_record_id }),
+      : { resolvedByRecordId: recall.resolved_by_event_id }),
   }));
 
   return {
