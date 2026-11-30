@@ -6,6 +6,8 @@ import { SupabaseVehicleRepository } from "./SupabaseVehicleRepository";
 import { SupabaseServiceRecordWriter } from "./SupabaseServiceRecordWriter";
 import type { WorkshopRecordsReader } from "./WorkshopRecordsReader";
 import { SupabaseWorkshopRecordsReader } from "./SupabaseWorkshopRecordsReader";
+import type { RenaveImporter } from "./RenaveImporter";
+import { CanonicalRenaveImporter } from "./CanonicalRenaveImporter";
 
 // ── PONTO DE COMPOSIÇÃO ─────────────────────────────────────────────────
 // O ÚNICO lugar do sistema que decide qual implementação de
@@ -50,7 +52,11 @@ export function createWorkshopRecordsReader(
   return new SupabaseWorkshopRecordsReader(client);
 }
 
+/** Importação RENAVE da revenda: hoje o formato canônico Lastro (CSV). */
+export const renaveImporter: RenaveImporter = new CanonicalRenaveImporter();
+
 export type { VehicleRepository } from "./VehicleRepository";
+export type { RenaveImporter, RenaveImportResult } from "./RenaveImporter";
 export type { ServiceRecordWriter } from "./ServiceRecordWriter";
 export type {
   WorkshopRecordsReader,
