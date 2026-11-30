@@ -40,9 +40,45 @@ begin
       using errcode = 'check_violation';
   end if;
 
-  if new.fiscal_doc_kind = 'nfe' then
-    new.fiscal_doc_emitter_cnpj := substring(new.fiscal_doc_key from 7 for 14);
+  -- Só a NF-e traz o CNPJ do emitente na chave; em qualquer outro caso o
+  -- cliente não informa emitente.
+  new.fiscal_doc_emitter_cnpj := case
+    when new.fiscal_doc_kind = 'nfe' then substring(new.fiscal_doc_key from 7 for 14)
+  end;
+
+  -- Campos de importação (XML, RENAVE) não existem no canal da sessão.
+  new.evidence_hash := null;
+  new.odometer_measured_at := null;
+
+  -- Serviço no futuro não existe: o dia declarado é no máximo hoje em Brasília.
+  if new.service_date > (now() at time zone 'America/Sao_Paulo')::date then
+    raise exception 'data do servico no futuro' using errcode = 'check_violation';
   end if;
+
+  -- A foto precisa estar onde a spec manda (org/vin/<sha256>.<ext>) e ter
+  -- sido enviada de fato ao bucket: sem isso o hash seria só um texto.
+  if new.odometer_photo_hash is not null then
+    if new.odometer_photo_path is null
+       or new.odometer_photo_path !~ (
+         '^' || new.attestor_org_id::text || '/' || new.vin || '/'
+         || new.odometer_photo_hash || '\.(jpg|jpeg|png|webp)$') then
+      raise exception 'caminho da foto fora do padrao org/vin/hash'
+        using errcode = 'check_violation';
+    end if;
+    if not exists (
+      select 1 from storage.objects o
+      where o.bucket_id = 'odometer-photos' and o.name = new.odometer_photo_path
+    ) then
+      raise exception 'foto do odometro nao encontrada no armazenamento'
+        using errcode = 'check_violation';
+    end if;
+  elsif new.odometer_photo_path is not null then
+    raise exception 'caminho de foto sem hash' using errcode = 'check_violation';
+  end if;
+
+  -- O resultado do OCR (odometer_ocr_*) continua vindo do servidor do app,
+  -- que roda com a sessão do membro: o banco não distingue os dois. Fica
+  -- atestado pela organização, como a própria foto (ver SECURITY.md).
   new.fiscal_doc_cnpj_mismatch :=
     new.fiscal_doc_emitter_cnpj is not null
     and new.fiscal_doc_emitter_cnpj is distinct from org.cnpj;
@@ -112,6 +148,7 @@ set search_path = ''
 as $$
 declare
   last_km integer;
+  next_km integer;
 begin
   if new.attestor_org_id is null then
     return new;
@@ -129,6 +166,24 @@ begin
   if last_km is not null and new.odometer_km < last_km then
     raise exception 'quilometragem regride: ultimo evento e % km, recebido % km',
       last_km, new.odometer_km
+      using errcode = 'check_violation';
+  end if;
+
+  -- O outro lado: um evento declarado no passado não pode ter km maior que o
+  -- de um evento efetivo posterior. Sem isso, a data retroativa contornaria
+  -- a regra acima.
+  select min(e.odometer_km) into next_km
+  from public.vehicle_events e
+  where e.vin = new.vin
+    and e.service_date > new.service_date
+    and e.id is distinct from new.corrects_event_id
+    and not exists (
+      select 1 from public.vehicle_events c where c.corrects_event_id = e.id
+    );
+
+  if next_km is not null and new.odometer_km > next_km then
+    raise exception 'quilometragem acima de evento posterior: % km depois, recebido % km',
+      next_km, new.odometer_km
       using errcode = 'check_violation';
   end if;
   return new;

@@ -78,5 +78,8 @@ create trigger report_views_quota
 drop trigger if exists titular_requests_quota on public.titular_requests;
 create trigger titular_requests_quota
   before insert on public.titular_requests
+  -- Canal exigido pela LGPD: o limite é só por e-mail. O teto global fica
+  -- alto para não virar um jeito de calar o canal; volume é contido na
+  -- borda (Turnstile e firewall).
   for each row execute function public.enforce_public_write_quota(
-    'email', '5', '500', 'created_at');
+    'email', '5', '100000', 'created_at');

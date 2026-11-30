@@ -58,3 +58,13 @@ create policy "membro le as fotos da organizacao"
     bucket_id = 'odometer-photos'
     and (storage.foldername(name))[1] in (select public.current_org_ids()::text)
   );
+
+-- ── Grants de escrita ─────────────────────────────────────────────────
+-- O Supabase concede escrita a anon e authenticated em toda tabela nova; a
+-- RLS já barra, e isto deixa a barreira em duas camadas. O livro nunca é
+-- alterado nem apagado por ninguém da API.
+revoke insert, update, delete, truncate on public.organizations, public.memberships,
+  public.contacts, public.invitations, public.vehicles, public.recalls
+  from anon, authenticated;
+revoke update, delete, truncate on public.vehicle_events from anon, authenticated;
+revoke insert on public.vehicle_events from anon;
