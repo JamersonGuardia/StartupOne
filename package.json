@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:seed": "node scripts/generate-seed.mjs",
+    "db:seed:check": "node scripts/generate-seed.mjs --check",
+    "test:db": "supabase test db"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.3",
