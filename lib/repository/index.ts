@@ -11,6 +11,8 @@ import { SupabaseOrganizationEventsReader } from "./SupabaseOrganizationEventsRe
 import type { FiscalDocValidator } from "./FiscalDocValidator";
 import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
 import type { RiskBureau } from "./RiskBureau";
+import type { MetricsReader } from "./MetricsReader";
+import { SupabaseMetricsReader } from "./SupabaseMetricsReader";
 import { FixtureRiskBureau } from "./FixtureRiskBureau";
 import {
   TesseractOdometerReader,
@@ -71,6 +73,12 @@ export function createOrganizationEventsReader(
   return new SupabaseOrganizationEventsReader(client);
 }
 
+/** Métricas-norte: por requisição, com a sessão do admin da plataforma. */
+export function createMetricsReader(client: SupabaseClient): MetricsReader {
+  return new SupabaseMetricsReader(client);
+}
+
+export type { MetricsReader } from "./MetricsReader";
 export type { VehicleRepository } from "./VehicleRepository";
 export type {
   EventWriter,

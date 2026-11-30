@@ -25,3 +25,20 @@ export async function requireWriter(): Promise<AuthenticatedMember> {
   }
   return member;
 }
+
+/**
+ * Admin da organização `platform`, com MFA. Os demais voltam para a home; as
+ * RPCs de métricas repetem a checagem no banco.
+ */
+export async function requirePlatformAdmin(): Promise<AuthenticatedMember> {
+  const member = await getAuthenticatedMember();
+  if (
+    member === null ||
+    member.assurance !== "aal2" ||
+    member.organization.kind !== "platform" ||
+    member.organization.role !== "admin"
+  ) {
+    redirect("/");
+  }
+  return member;
+}
