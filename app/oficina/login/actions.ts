@@ -34,6 +34,13 @@ export async function loginAction(
     return { error: "E-mail ou senha inválidos." };
   }
 
+  // Auditoria do login (spec §6). Falha aqui nunca bloqueia a entrada.
+  try {
+    await supabase.rpc("record_login");
+  } catch {
+    // Ignorado de propósito: a auditoria não pode impedir o login.
+  }
+
   // A página do MFA decide: ativar o aplicativo ou digitar o código.
   redirect("/oficina/mfa");
 }
