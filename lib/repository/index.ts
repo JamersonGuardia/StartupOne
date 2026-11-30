@@ -1,11 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VehicleRepository } from "./VehicleRepository";
-import type { ServiceRecordWriter } from "./ServiceRecordWriter";
+import type { EventWriter } from "./EventWriter";
 import { FixtureVehicleRepository } from "./FixtureVehicleRepository";
 import { SupabaseVehicleRepository } from "./SupabaseVehicleRepository";
-import { SupabaseServiceRecordWriter } from "./SupabaseServiceRecordWriter";
-import type { WorkshopRecordsReader } from "./WorkshopRecordsReader";
-import { SupabaseWorkshopRecordsReader } from "./SupabaseWorkshopRecordsReader";
+import { SupabaseEventWriter } from "./SupabaseEventWriter";
+import type { OrganizationEventsReader } from "./OrganizationEventsReader";
+import { SupabaseOrganizationEventsReader } from "./SupabaseOrganizationEventsReader";
 import type { FiscalDocValidator } from "./FiscalDocValidator";
 import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
 import type { RiskBureau } from "./RiskBureau";
@@ -45,10 +45,8 @@ export const activeDataSource: "supabase" | "fixtures" =
 // um singleton: cada gravação usa a sessão da oficina autenticada naquela
 // requisição. Quando a escrita on-chain existir, é esta função que passa a
 // devolver a outra implementação.
-export function createServiceRecordWriter(
-  client: SupabaseClient,
-): ServiceRecordWriter {
-  return new SupabaseServiceRecordWriter(client);
+export function createEventWriter(client: SupabaseClient): EventWriter {
+  return new SupabaseEventWriter(client);
 }
 
 // Costuras sem estado por requisição: uma instância serve o processo todo.
@@ -59,19 +57,23 @@ export const fiscalDocValidator: FiscalDocValidator =
 export const odometerReader: OdometerReader = new TesseractOdometerReader();
 export const riskBureau: RiskBureau = new FixtureRiskBureau();
 
-/** Leitura dos registros da própria oficina — também por requisição. */
-export function createWorkshopRecordsReader(
+/** Leitura dos eventos da própria organização — também por requisição. */
+export function createOrganizationEventsReader(
   client: SupabaseClient,
-): WorkshopRecordsReader {
-  return new SupabaseWorkshopRecordsReader(client);
+): OrganizationEventsReader {
+  return new SupabaseOrganizationEventsReader(client);
 }
 
 export type { VehicleRepository } from "./VehicleRepository";
-export type { ServiceRecordWriter } from "./ServiceRecordWriter";
 export type {
-  WorkshopRecordsReader,
-  WorkshopRecordSummary,
-} from "./WorkshopRecordsReader";
+  EventWriter,
+  NewServiceEventInput,
+  RecordEventResult,
+} from "./EventWriter";
+export type {
+  OrganizationEventsReader,
+  OrganizationEventSummary,
+} from "./OrganizationEventsReader";
 export type {
   FiscalDocStatus,
   FiscalDocValidation,

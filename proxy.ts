@@ -2,16 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Renova o token da sessão a cada navegação. Server Components não podem
- * escrever cookies, então a renovação precisa acontecer aqui — sem isso a
- * oficina cairia para a tela de login ao expirar o access token.
+ * Só renova o token da sessão a cada navegação (spec §6). Server Components
+ * não escrevem cookies, então a renovação precisa acontecer aqui. Nenhuma
+ * decisão de acesso mora neste arquivo: quem autoriza são as páginas e as
+ * actions (lib/oficina/session.ts) e, no fim, a RLS do banco.
  */
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const url = process.env.SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY;
   let response = NextResponse.next({ request });
 
-  if (url === undefined || anonKey === undefined) {
+  if (url === undefined || url === "" || anonKey === undefined || anonKey === "") {
     return response;
   }
 

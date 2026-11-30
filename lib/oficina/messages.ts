@@ -34,3 +34,19 @@ export function describePhotoRejection(reason: PhotoRejection): string {
       return "O arquivo enviado não é uma imagem válida.";
   }
 }
+
+/** Recusa do banco traduzida, sem repassar a mensagem técnica dele. */
+export function describeRecordRejection(
+  reason: "km_regression" | "quota" | "duplicate" | "other",
+): string {
+  switch (reason) {
+    case "km_regression":
+      return "A quilometragem não combina com o histórico do veículo: ficou menor que um registro anterior ou maior que um posterior.";
+    case "quota":
+      return "Sua organização atingiu o limite de 50 registros por dia. Tente amanhã ou fale com o suporte.";
+    case "duplicate":
+      return "Esta nota fiscal ou esta foto já foram usadas em outro registro da sua organização.";
+    case "other":
+      return "Não foi possível gravar o registro. Confira os dados e tente de novo.";
+  }
+}

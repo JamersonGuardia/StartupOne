@@ -1,9 +1,9 @@
 import type { LedgerEntry } from "@/domain/ledger";
 import { formatInstantBR, maskNfeKey } from "@/lib/format";
-import type { WorkshopRecordSummary } from "@/lib/repository";
+import type { OrganizationEventSummary } from "@/lib/repository";
 
 interface LedgerReceiptProps {
-  record: WorkshopRecordSummary;
+  record: OrganizationEventSummary;
   entry: LedgerEntry | undefined;
 }
 
@@ -29,11 +29,11 @@ export function LedgerReceipt({ record, entry }: LedgerReceiptProps) {
           {formatInstantBR(record.recordedAt)}
         </dd>
       </div>
-      {record.nfeKey !== "" && (
+      {record.fiscalDocKey !== "" && (
         <div className="flex flex-wrap items-center gap-x-3 py-3">
           <dt className="text-sm text-slate-500">NF-e vinculada</dt>
           <dd className="ml-auto font-mono text-sm text-slate-900">
-            {maskNfeKey(record.nfeKey)}
+            {maskNfeKey(record.fiscalDocKey)}
           </dd>
         </div>
       )}

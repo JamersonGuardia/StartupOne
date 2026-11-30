@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { PlateBadge } from "@/components/PlateBadge";
 import { LedgerReceipt } from "@/components/oficina/LedgerReceipt";
 import { buildLedgerChain } from "@/domain/ledger";
 import { formatDateBR, formatKm, SERVICE_TYPE_LABELS } from "@/lib/format";
-import { getAuthenticatedWorkshop } from "@/lib/oficina/session";
-import { createWorkshopRecordsReader, vehicleRepository } from "@/lib/repository";
+import { requireMember } from "@/lib/oficina/guard";
+import { createOrganizationEventsReader, vehicleRepository } from "@/lib/repository";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Registro gravado — Lastro" };
@@ -15,16 +15,13 @@ interface ReciboPageProps {
 }
 
 export default async function ReciboPage({ params }: ReciboPageProps) {
-  const workshop = await getAuthenticatedWorkshop();
-  if (workshop === null) {
-    redirect("/oficina/login");
-  }
+  const member = await requireMember();
 
   const { id } = await params;
   const supabase = await createSupabaseServerClient();
-  const record = await createWorkshopRecordsReader(supabase).getForWorkshop(
+  const record = await createOrganizationEventsReader(supabase).getForOrganization(
     id,
-    workshop.id,
+    member.organization.id,
   );
   if (record === null) {
     notFound();

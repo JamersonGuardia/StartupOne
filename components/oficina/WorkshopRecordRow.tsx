@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { formatDateBR, formatKm, SERVICE_TYPE_LABELS } from "@/lib/format";
-import type { WorkshopRecordSummary } from "@/lib/repository";
+import type { OrganizationEventSummary } from "@/lib/repository";
 
 interface WorkshopRecordRowProps {
-  record: WorkshopRecordSummary;
+  record: OrganizationEventSummary;
 }
 
 export function WorkshopRecordRow({ record }: WorkshopRecordRowProps) {

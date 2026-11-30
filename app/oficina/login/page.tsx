@@ -1,19 +1,21 @@
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/oficina/LoginForm";
-import { getAuthenticatedWorkshop } from "@/lib/oficina/session";
+import { getAuthenticatedMember } from "@/lib/oficina/session";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { turnstileSiteKey } from "@/lib/turnstile";
 
 export const metadata = { title: "Entrar — Lastro para oficinas" };
 
 export default async function LoginPage() {
-  if ((await getAuthenticatedWorkshop()) !== null) {
-    redirect("/oficina/registrar");
+  const member = await getAuthenticatedMember();
+  if (member !== null) {
+    redirect(member.assurance === "aal2" ? "/oficina/registrar" : "/oficina/mfa");
   }
 
   return (
     <div className="mx-auto max-w-md">
       <h1 className="text-2xl font-bold tracking-tight text-slate-950">
-        Área da oficina
+        Área da organização
       </h1>
       <p className="mt-2 text-sm text-slate-600">
         Registre um serviço no histórico do veículo. O registro é permanente:
@@ -22,15 +24,12 @@ export default async function LoginPage() {
       {isSupabaseConfigured() ? (
         <>
           <div className="card mt-6 p-6">
-            <LoginForm />
+            <LoginForm turnstileSiteKey={turnstileSiteKey()} />
           </div>
-          <div className="mt-4 rounded-xl bg-slate-100 p-4 text-xs text-slate-600">
-            <p className="font-semibold text-slate-700">
-              Credenciais de demonstração
-            </p>
-            <p className="mt-1 font-mono">oficina.central@lastro.dev</p>
-            <p className="font-mono">lastro-demo-2026</p>
-          </div>
+          <p className="mt-4 text-xs text-slate-500">
+            O acesso é só por convite e exige um segundo fator (aplicativo
+            autenticador) para registrar.
+          </p>
         </>
       ) : (
         <div className="card mt-6 border-amber-200 p-6 text-sm text-amber-900">

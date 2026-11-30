@@ -12,7 +12,7 @@ import {
  * É a métrica que responde à pergunta da PoC: as pessoas querem isso?
  *
  * O e-mail é gravado, nunca lido de volta pela aplicação — a policy de RLS
- * só permite INSERT (ver supabase/interest.sql).
+ * só permite INSERT (ver supabase/migrations/0007_support_tables.sql).
  */
 export interface InterestState {
   status: "idle" | "saved" | "error";
@@ -54,7 +54,7 @@ export async function registerInterestAction(
     return { status: "saved", message: null };
   }
 
-  // Cota diária atingida (trigger em supabase/rate_limit.sql).
+  // Cota diária atingida (trigger em supabase/migrations/0008_public_write_quotas.sql).
   if (error.code === "23514" || error.code === "P0001") {
     return {
       status: "error",
