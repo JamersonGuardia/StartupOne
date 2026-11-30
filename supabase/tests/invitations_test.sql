@@ -1,13 +1,14 @@
 -- Convites, membros e auditoria (spec §4.1, §6 e §8) com os papéis reais.
 -- Rodar: supabase test db. Tudo dentro de uma transação desfeita no fim.
 begin;
-select plan(31);
+select plan(34);
 
-insert into auth.users (id, email) values
-  ('00000000-0000-4000-8000-000000000011', 'dono@exemplo.test'),
-  ('00000000-0000-4000-8000-000000000012', 'membro@exemplo.test'),
-  ('00000000-0000-4000-8000-000000000013', 'novo@exemplo.test'),
-  ('00000000-0000-4000-8000-000000000014', 'outro@exemplo.test');
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-4000-8000-000000000011', 'dono@exemplo.test', now()),
+  ('00000000-0000-4000-8000-000000000012', 'membro@exemplo.test', now()),
+  ('00000000-0000-4000-8000-000000000013', 'novo@exemplo.test', now()),
+  ('00000000-0000-4000-8000-000000000014', 'outro@exemplo.test', now()),
+  ('00000000-0000-4000-8000-000000000015', 'sem-confirmar@exemplo.test', null);
 insert into public.organizations (id, kind, attestor_type, legal_name, display_name, cnpj, status)
 values ('00000000-0000-4000-8000-0000000000bb', 'workshop', 'independent_workshop',
         'Oficina Convite Ltda', 'Oficina Convite', '55444333000122', 'active');
@@ -104,7 +105,7 @@ select throws_like($$ select public.change_member_role('00000000-0000-4000-8000-
 select throws_like($$ select public.remove_member('00000000-0000-4000-8000-0000000000bb',
   '00000000-0000-4000-8000-000000000011') $$, '%ao menos um dono%', 'ultimo dono nao e removido');
 select throws_like($$ select public.change_member_role('00000000-0000-4000-8000-0000000000bb',
-  '00000000-0000-4000-8000-000000000012', 'admin') $$, '%admin%', 'admin so na plataforma');
+  '00000000-0000-4000-8000-000000000012', 'admin') $$, '%sem permissao%', 'dono de oficina nao da papel admin');
 select lives_ok($$ select public.change_member_role('00000000-0000-4000-8000-0000000000bb',
   '00000000-0000-4000-8000-000000000012', 'owner') $$, 'dono promove membro');
 select lives_ok($$ select public.remove_member('00000000-0000-4000-8000-0000000000bb',
@@ -134,6 +135,34 @@ select vin, event_type, service_type, service_date, odometer_km, attestor_type, 
 from public.vehicle_events where corrects_event_id is null limit 1;
 alter table public.vehicle_events enable trigger user;
 select is(pg_temp.audits('event.corrected'), 1, 'correcao gera auditoria');
+
+-- ── Correções da revisão de segurança ─────────────────────────────────
+select pg_temp.login('00000000-0000-4000-8000-000000000011', 'aal2', 'dono@exemplo.test');
+insert into tok values ('sem-confirmar', public.create_invitation(
+  '00000000-0000-4000-8000-0000000000bb', 'sem-confirmar@exemplo.test', 'member'));
+reset role;
+select pg_temp.login('00000000-0000-4000-8000-000000000015', 'aal2', 'sem-confirmar@exemplo.test');
+select throws_like($$ select public.accept_invitation((select token from tok where name = 'sem-confirmar')) $$,
+  '%convite invalido%', 'e-mail nao confirmado nao aceita convite');
+reset role;
+
+update public.organizations set status = 'suspended' where id = '00000000-0000-4000-8000-0000000000bb';
+select pg_temp.login('00000000-0000-4000-8000-000000000011', 'aal2', 'dono@exemplo.test');
+select ok(not public.can_manage_org('00000000-0000-4000-8000-0000000000bb'),
+  'dono de organizacao suspensa nao administra');
+reset role;
+update public.organizations set status = 'active' where id = '00000000-0000-4000-8000-0000000000bb';
+
+-- Dono da organização platform, sem ser admin, não promove ninguém a admin.
+insert into public.memberships (user_id, org_id, role)
+select '00000000-0000-4000-8000-000000000014', id, 'owner' from public.organizations where kind = 'platform';
+insert into public.memberships (user_id, org_id, role)
+select '00000000-0000-4000-8000-000000000013', id, 'member' from public.organizations where kind = 'platform';
+select pg_temp.login('00000000-0000-4000-8000-000000000014', 'aal2', 'outro@exemplo.test');
+select throws_ok($$ select public.change_member_role((select id from public.organizations where kind = 'platform'),
+  '00000000-0000-4000-8000-000000000013', 'admin') $$, '42501', null,
+  'dono da platform sem ser admin nao promove a admin');
+reset role;
 
 select * from finish();
 rollback;

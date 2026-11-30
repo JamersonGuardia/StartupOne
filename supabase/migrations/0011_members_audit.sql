@@ -33,6 +33,12 @@ begin
   if public.is_last_owner(p_org_id, p_user_id) then
     raise exception 'a organizacao precisa de ao menos um dono' using errcode = '23514';
   end if;
+  -- Admin da plataforma só sai pelas mãos de outro admin da plataforma.
+  if exists (select 1 from public.memberships
+              where org_id = p_org_id and user_id = p_user_id and role = 'admin')
+     and not public.is_platform_admin() then
+    raise exception 'sem permissao para remover membro' using errcode = '42501';
+  end if;
 
   delete from public.memberships where org_id = p_org_id and user_id = p_user_id;
   if not found then
@@ -66,6 +72,12 @@ begin
    where org_id = p_org_id and user_id = p_user_id for update;
   if v_old is null then
     raise exception 'membro nao encontrado' using errcode = '22023';
+  end if;
+
+  -- Dar ou tirar `admin` é decisão de admin da plataforma, não de qualquer
+  -- dono da organização platform.
+  if (p_role = 'admin' or v_old = 'admin') and not public.is_platform_admin() then
+    raise exception 'sem permissao para mudar papel' using errcode = '42501';
   end if;
 
   update public.memberships set role = p_role

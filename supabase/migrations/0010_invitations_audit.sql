@@ -30,10 +30,13 @@ as $$
   select public.has_mfa() and (
     public.is_platform_admin()
     or exists (
+      -- Organização suspensa ou ainda convidada não administra ninguém.
       select 1 from public.memberships m
+      join public.organizations o on o.id = m.org_id
       where m.org_id = p_org_id
         and m.user_id = (select auth.uid())
         and m.role = 'owner'
+        and o.status = 'active'
     )
   );
 $$;
@@ -95,7 +98,10 @@ declare
   v_email text;
   v_inv   public.invitations;
 begin
-  select lower(u.email) into v_email from auth.users u where u.id = v_uid;
+  -- Só e-mail confirmado: um e-mail trocado e ainda não confirmado não pode
+  -- casar com o convite de outra pessoa.
+  select lower(u.email) into v_email from auth.users u
+   where u.id = v_uid and u.email_confirmed_at is not null;
   if v_uid is null or v_email is null or p_token is null or p_token !~ '^[a-f0-9]{64}$' then
     raise exception 'convite invalido ou expirado' using errcode = '22023';
   end if;
