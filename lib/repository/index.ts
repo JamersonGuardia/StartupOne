@@ -22,6 +22,10 @@ import { FixtureRiskBureau } from "./FixtureRiskBureau";
 import { TesseractOdometerReader } from "@/lib/odometer/OdometerReader";
 import { ClaudeOdometerReader } from "@/lib/odometer/ClaudeOdometerReader";
 import { CascadeOdometerReader } from "@/lib/odometer/CascadeOdometerReader";
+import type { ListingRepository } from "./ListingRepository";
+import { SupabaseListingRepository } from "./SupabaseListingRepository";
+import type { ReportViewRecorder } from "./ReportViewRecorder";
+import { SupabaseReportViewRecorder } from "./SupabaseReportViewRecorder";
 
 // ── PONTO DE COMPOSIÇÃO ─────────────────────────────────────────────────
 // O ÚNICO lugar do sistema que decide qual implementação de
@@ -86,6 +90,17 @@ export const apiGateway: ApiGateway =
     : new OfflineApiGateway();
 export const apiRateLimiter: RateLimiter = new NoopRateLimiter();
 
+// Anúncio pelo link e contagem de visualizações. Sem Supabase (fixtures)
+// não há anúncio nem onde contar: as duas costuras viram no-op.
+const hasSupabase =
+  url !== undefined && url !== "" && anonKey !== undefined && anonKey !== "";
+export const listingRepository: ListingRepository = hasSupabase
+  ? new SupabaseListingRepository(url, anonKey)
+  : { findByShareToken: async () => null };
+export const reportViewRecorder: ReportViewRecorder = hasSupabase
+  ? new SupabaseReportViewRecorder(url, anonKey)
+  : { record: () => undefined };
+
 /** Leitura dos eventos da própria organização — também por requisição. */
 export function createOrganizationEventsReader(
   client: SupabaseClient,
@@ -115,6 +130,9 @@ export type {
   FiscalDocValidator,
 } from "./FiscalDocValidator";
 export type { RiskBureau } from "./RiskBureau";
+export type { ListingRepository, PublicListing } from "./ListingRepository";
+export { isShareToken } from "./ListingRepository";
+export type { ReportViewRecorder, ReportViewVia } from "./ReportViewRecorder";
 export type { OdometerReader } from "@/lib/odometer/OdometerReader";
 export type { PhotoStorage, StoredPhotoCheck } from "./PhotoStorage";
 export type { ApiGateway, VerifiedApiKey } from "./ApiGateway";
