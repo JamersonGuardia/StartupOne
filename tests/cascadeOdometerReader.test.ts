@@ -18,11 +18,25 @@ describe("CascadeOdometerReader", () => {
     expect(vision.read).not.toHaveBeenCalled();
   });
 
-  it("chama o segundo leitor quando a confiança local é baixa", async () => {
+  it("com os dois concordando, a leitura sai confirmada", async () => {
     const local = reader({ km: 48218, confidence: 0.25, provider: "tesseract" });
     const vision = reader({ km: 48213, confidence: 0.9, provider: "visao" });
     const result = await new CascadeOdometerReader(local, vision, clock).read(image);
-    expect(result).toMatchObject({ km: 48213, provider: "visao" });
+    expect(result).toMatchObject({ km: 48213, confidence: 1, provider: "tesseract+visao" });
+  });
+
+  it("com os dois divergindo, nada é atestado", async () => {
+    const local = reader({ km: 12000, confidence: 0.25, provider: "tesseract" });
+    const vision = reader({ km: 48213, confidence: 0.9, provider: "visao" });
+    const result = await new CascadeOdometerReader(local, vision, clock).read(image);
+    expect(result).toMatchObject({ km: null, confidence: 0 });
+  });
+
+  it("leitura só da visão vale menos que a confirmada", async () => {
+    const local = reader({ km: null, confidence: 0, provider: "tesseract" });
+    const vision = reader({ km: 48213, confidence: 0.9, provider: "visao" });
+    const result = await new CascadeOdometerReader(local, vision, clock).read(image);
+    expect(result).toMatchObject({ km: 48213, confidence: 0.6, provider: "visao" });
   });
 
   it("mantém o palpite local quando o segundo também não lê", async () => {

@@ -1,4 +1,4 @@
-import { needsSecondReading } from "@/domain/ocrCascade";
+import { combineReadings, needsSecondReading } from "@/domain/ocrCascade";
 import type { OdometerReader, OdometerReading } from "./OdometerReader";
 
 export interface CascadeReading extends OdometerReading {
@@ -8,8 +8,8 @@ export interface CascadeReading extends OdometerReading {
 
 /**
  * Lê com o primeiro leitor e só chama o segundo quando a primeira leitura
- * falhou ou ficou com confiança baixa. Se o segundo também não ler, vale a
- * primeira leitura: "não li" do segundo não apaga um palpite do primeiro.
+ * falhou ou ficou com confiança baixa. Como juntar as duas é regra de
+ * domínio (combineReadings): divergência vira "não li".
  * A oficina sempre confirma o km na tela; a cascata só atesta a foto.
  */
 export class CascadeOdometerReader {
@@ -26,7 +26,6 @@ export class CascadeOdometerReader {
       return { ...first, latencyMs: this.now() - startedAt };
     }
     const second = await this.secondary.read(image);
-    const chosen = second.km !== null ? second : first;
-    return { ...chosen, latencyMs: this.now() - startedAt };
+    return { ...combineReadings(first, second), latencyMs: this.now() - startedAt };
   }
 }
