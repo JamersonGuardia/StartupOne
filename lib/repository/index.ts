@@ -13,6 +13,11 @@ import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
 import type { RiskBureau } from "./RiskBureau";
 import type { MetricsReader } from "./MetricsReader";
 import { SupabaseMetricsReader } from "./SupabaseMetricsReader";
+import type { ApiGateway } from "./ApiGateway";
+import { SupabaseApiGateway } from "./SupabaseApiGateway";
+import { OfflineApiGateway } from "./OfflineApiGateway";
+import type { RateLimiter } from "./RateLimiter";
+import { NoopRateLimiter } from "./NoopRateLimiter";
 import { FixtureRiskBureau } from "./FixtureRiskBureau";
 import { TesseractOdometerReader } from "@/lib/odometer/OdometerReader";
 import { ClaudeOdometerReader } from "@/lib/odometer/ClaudeOdometerReader";
@@ -73,6 +78,14 @@ export const odometerReader = new CascadeOdometerReader(
 );
 export const riskBureau: RiskBureau = new FixtureRiskBureau();
 
+// API v1: a ponte com o banco usa a chave publicável, sem sessão; o limite
+// por chave é no-op até a primeira chave externa (aí entra o Upstash).
+export const apiGateway: ApiGateway =
+  url !== undefined && url !== "" && anonKey !== undefined && anonKey !== ""
+    ? new SupabaseApiGateway(url, anonKey)
+    : new OfflineApiGateway();
+export const apiRateLimiter: RateLimiter = new NoopRateLimiter();
+
 /** Leitura dos eventos da própria organização — também por requisição. */
 export function createOrganizationEventsReader(
   client: SupabaseClient,
@@ -104,3 +117,5 @@ export type {
 export type { RiskBureau } from "./RiskBureau";
 export type { OdometerReader } from "@/lib/odometer/OdometerReader";
 export type { PhotoStorage, StoredPhotoCheck } from "./PhotoStorage";
+export type { ApiGateway, VerifiedApiKey } from "./ApiGateway";
+export type { RateLimiter, RateLimitDecision } from "./RateLimiter";
