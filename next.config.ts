@@ -1,12 +1,13 @@
 import type { NextConfig } from "next";
 
-// Headers básicos de segurança desde a PoC — hábito instalado antes de
-// existir produção. Checklist completo em SECURITY.md.
-const securityHeaders = [
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "X-Frame-Options", value: "DENY" },
-];
+import { montarCabecalhosSeguranca } from "./lib/securityHeaders";
+
+// Headers de segurança (CSP estática, HSTS, Permissions-Policy). A origem do
+// Supabase entra no connect-src a partir do ambiente no build. Ver SECURITY.md.
+const securityHeaders = montarCabecalhosSeguranca({
+  producao: process.env.NODE_ENV === "production",
+  supabaseUrl: process.env.SUPABASE_URL,
+});
 
 const nextConfig: NextConfig = {
   // tesseract.js carrega o worker e o wasm por caminho de arquivo em tempo
