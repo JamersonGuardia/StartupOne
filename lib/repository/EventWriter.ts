@@ -26,6 +26,8 @@ export interface NewServiceEventInput {
     km: number | null;
     match: "match" | "mismatch" | "unreadable";
     provider: string;
+    /** 0 a 1, da cascata de OCR. */
+    confidence: number;
     latencyMs: number;
   };
 }
