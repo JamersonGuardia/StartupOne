@@ -3,6 +3,7 @@ begin;
 select plan(4);
 
 set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
 insert into public.search_log (identifier, kind, found, created_at)
 values ('ZZZ9Z99', 'plate', false, '2001-01-01');
 insert into public.vehicle_interest (plate, email, created_at)

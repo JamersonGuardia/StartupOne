@@ -18,8 +18,11 @@ declare
   same_key integer;
   today_total integer;
 begin
-  -- Quem decide a hora é o banco, nunca o cliente.
-  new := jsonb_populate_record(new, jsonb_build_object(time_column, now()));
+  -- Quem decide a hora é o banco, nunca o cliente da API. O dono do banco
+  -- (backfill, testes de retenção) continua podendo gravar outra data.
+  if coalesce((select auth.role()), '') in ('anon', 'authenticated') then
+    new := jsonb_populate_record(new, jsonb_build_object(time_column, now()));
+  end if;
 
   execute format('select ($1).%I::text', key_column) into key_value using new;
 
