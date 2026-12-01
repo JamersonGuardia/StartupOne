@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VehicleRepository } from "./VehicleRepository";
 import type { EventWriter } from "./EventWriter";
+import type { PhotoStorage } from "./PhotoStorage";
+import { SupabasePhotoStorage } from "./SupabasePhotoStorage";
 import { FixtureVehicleRepository } from "./FixtureVehicleRepository";
 import { SupabaseVehicleRepository } from "./SupabaseVehicleRepository";
 import { SupabaseEventWriter } from "./SupabaseEventWriter";
@@ -9,11 +11,17 @@ import { SupabaseOrganizationEventsReader } from "./SupabaseOrganizationEventsRe
 import type { FiscalDocValidator } from "./FiscalDocValidator";
 import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
 import type { RiskBureau } from "./RiskBureau";
+import type { MetricsReader } from "./MetricsReader";
+import { SupabaseMetricsReader } from "./SupabaseMetricsReader";
+import type { ApiGateway } from "./ApiGateway";
+import { SupabaseApiGateway } from "./SupabaseApiGateway";
+import { OfflineApiGateway } from "./OfflineApiGateway";
+import type { RateLimiter } from "./RateLimiter";
+import { NoopRateLimiter } from "./NoopRateLimiter";
 import { FixtureRiskBureau } from "./FixtureRiskBureau";
-import {
-  TesseractOdometerReader,
-  type OdometerReader,
-} from "@/lib/odometer/OdometerReader";
+import { TesseractOdometerReader } from "@/lib/odometer/OdometerReader";
+import { ClaudeOdometerReader } from "@/lib/odometer/ClaudeOdometerReader";
+import { CascadeOdometerReader } from "@/lib/odometer/CascadeOdometerReader";
 
 // ── PONTO DE COMPOSIÇÃO ─────────────────────────────────────────────────
 // O ÚNICO lugar do sistema que decide qual implementação de
@@ -49,13 +57,34 @@ export function createEventWriter(client: SupabaseClient): EventWriter {
   return new SupabaseEventWriter(client);
 }
 
+/** Fotos do odômetro: também por requisição, com a sessão do membro. */
+export function createPhotoStorage(client: SupabaseClient): PhotoStorage {
+  return new SupabasePhotoStorage(client);
+}
+
 // Costuras sem estado por requisição: uma instância serve o processo todo.
 // Trocar de implementação (consulta online da nota, leitor por LLM, bureau
 // real) é mudar uma linha aqui; a tela não percebe.
 export const fiscalDocValidator: FiscalDocValidator =
   new OfflineFiscalDocValidator();
-export const odometerReader: OdometerReader = new TesseractOdometerReader();
+// Cascata de OCR (A11): Tesseract sempre; o leitor de visão só existe com
+// ANTHROPIC_API_KEY no servidor e só é chamado com leitura local fraca.
+const visionKey = process.env.ANTHROPIC_API_KEY;
+export const odometerReader = new CascadeOdometerReader(
+  new TesseractOdometerReader(),
+  visionKey !== undefined && visionKey !== ""
+    ? new ClaudeOdometerReader(visionKey)
+    : null,
+);
 export const riskBureau: RiskBureau = new FixtureRiskBureau();
+
+// API v1: a ponte com o banco usa a chave publicável, sem sessão; o limite
+// por chave é no-op até a primeira chave externa (aí entra o Upstash).
+export const apiGateway: ApiGateway =
+  url !== undefined && url !== "" && anonKey !== undefined && anonKey !== ""
+    ? new SupabaseApiGateway(url, anonKey)
+    : new OfflineApiGateway();
+export const apiRateLimiter: RateLimiter = new NoopRateLimiter();
 
 /** Leitura dos eventos da própria organização — também por requisição. */
 export function createOrganizationEventsReader(
@@ -64,6 +93,12 @@ export function createOrganizationEventsReader(
   return new SupabaseOrganizationEventsReader(client);
 }
 
+/** Métricas-norte: por requisição, com a sessão do admin da plataforma. */
+export function createMetricsReader(client: SupabaseClient): MetricsReader {
+  return new SupabaseMetricsReader(client);
+}
+
+export type { MetricsReader } from "./MetricsReader";
 export type { VehicleRepository } from "./VehicleRepository";
 export type {
   EventWriter,
@@ -81,3 +116,6 @@ export type {
 } from "./FiscalDocValidator";
 export type { RiskBureau } from "./RiskBureau";
 export type { OdometerReader } from "@/lib/odometer/OdometerReader";
+export type { PhotoStorage, StoredPhotoCheck } from "./PhotoStorage";
+export type { ApiGateway, VerifiedApiKey } from "./ApiGateway";
+export type { RateLimiter, RateLimitDecision } from "./RateLimiter";

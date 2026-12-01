@@ -10,7 +10,7 @@ não depende de nada.
         ↑ implementado por
   Dados (lib/repository/)
         ├── FixtureVehicleRepository  → lê data/vehicles/*.json          (padrão, sem config)
-        ├── SupabaseVehicleRepository → lê Postgres/Supabase via anon+RLS (com .env.local)
+        ├── SupabaseVehicleRepository → lê vehicle_events via chave publicável + RLS
         └── OnChainVehicleRepository  → lê da blockchain via viem        (FUTURO — não implementado)
 ```
 
@@ -56,9 +56,9 @@ A escrita tem a **própria costura**, com a mesma filosofia da leitura:
 ```
   Tela da oficina (app/oficina/)
         ↓
-  ServiceRecordWriter.recordService()   [A COSTURA DE ESCRITA]
-        ├── SupabaseServiceRecordWriter → Postgres + RLS      (AGORA)
-        └── OnChainServiceRecordWriter  → grava na chain      (FUTURO)
+  EventWriter.recordService()           [A COSTURA DE ESCRITA]
+        ├── SupabaseEventWriter → vehicle_events + RLS + MFA (AGORA)
+        └── OnChainEventWriter  → grava na chain             (FUTURO)
 
   FiscalDocValidator.validate()         [COSTURA DO DOCUMENTO FISCAL]
         ├── OfflineFiscalDocValidator → NF-e (DV) e NFS-e (tamanho) (AGORA)
@@ -81,9 +81,9 @@ própria interface, [WorkshopRecordsReader](lib/repository/WorkshopRecordsReader
 porque a pergunta é outra: não é "a vida deste veículo", é "o que eu registrei".
 
 Nenhuma das duas implementações futuras muda a tela: a tela fala com as
-interfaces em [lib/repository/ServiceRecordWriter.ts](lib/repository/ServiceRecordWriter.ts)
+interfaces em [lib/repository/EventWriter.ts](lib/repository/EventWriter.ts)
 e [lib/repository/FiscalDocValidator.ts](lib/repository/FiscalDocValidator.ts). O writer é criado por
-requisição (`createServiceRecordWriter`), porque cada gravação usa a sessão da
+requisição (`createEventWriter`), porque cada gravação usa a sessão da
 oficina autenticada — diferente da leitura, que é um singleton.
 
 ### Fluxo de um registro
@@ -96,16 +96,17 @@ formulário → Server Action (app/oficina/registrar/actions.ts)
   → FiscalDocValidator                  [costura]
   → inspectOdometerPhoto()              [tipo, tamanho, magic number, sha256]
   → uploadOdometerPhoto()               [bucket privado, caminho = hash]
-  → ServiceRecordWriter.recordService() [A COSTURA]
-      → Postgres: RLS (workshop_id = auth.uid()) + trigger de km monotônico
+  → EventWriter.recordService()         [A COSTURA]
+      → Postgres: RLS (organização da membership + aal2) + triggers do livro
 ```
 
 ### Duas identidades por registro
 
-`attestor` é o **tipo** de quem atestou (concessionária, oficina, vistoria) e
-alimenta o badge de procedência. `workshop_id` é a **identidade** de quem gravou,
-e só existe em registros da ponta de escrita. São papéis distintos: fundi-los
-apagaria a procedência dos registros históricos.
+`attestor_type` é o **tipo** de quem atestou (concessionária, oficina, vistoria,
+loja de seminovos) e alimenta o badge e a confiança. `attestor_org_id` é a
+**organização** que gravou, e só existe em eventos da ponta de escrita; `created_by`
+é a pessoa. O tipo vem do cadastro da organização, nunca do formulário. São papéis
+distintos: fundi-los apagaria a procedência do histórico importado.
 
 ### O banco não é a arquitetura
 

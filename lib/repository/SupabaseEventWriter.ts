@@ -40,6 +40,8 @@ export class SupabaseEventWriter implements EventWriter {
       odometer_ocr_km: input.ocr.km,
       odometer_ocr_match: input.ocr.match,
       odometer_ocr_provider: input.ocr.provider,
+      // numeric(4,3) no banco: três casas decimais.
+      odometer_ocr_confidence: Math.round(input.ocr.confidence * 1000) / 1000,
       odometer_ocr_latency_ms: input.ocr.latencyMs,
     });
 

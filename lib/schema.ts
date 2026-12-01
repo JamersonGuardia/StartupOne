@@ -118,3 +118,6 @@ const _assertSchemaMatchesDomain: VehicleHistory extends SchemaOutput
     : never
   : never = true;
 void _assertSchemaMatchesDomain;
+
+// Métricas-norte (spec §11): schemas em arquivo próprio pelo limite de tamanho.
+export { northStarMetricsSchema, weeklyOrgEventsSchema } from "./metricsSchema";

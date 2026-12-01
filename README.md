@@ -1,4 +1,4 @@
-# Lastro — PoC de Histórico Veicular
+# Lastro — histórico veicular
 
 Consulta do histórico completo de um veículo por **placa** ou **chassi (VIN)**: linha do
 tempo de revisões, **veredito em 5 segundos**, detecção automática de **fraude de
@@ -43,113 +43,77 @@ avisado. É a métrica que responde à pergunta da PoC — os e-mails ficam em
 `vehicle_interest`, gravável por qualquer visitante e **legível apenas pelo
 administrador do banco** (LGPD).
 
-## Área da oficina (registrar um serviço)
+## Área da organização (oficina e revenda)
 
-Acesse **/oficina/login** com uma das credenciais de demonstração:
+A entrada é **só por convite** e cada gravação exige **segundo fator** (aplicativo
+autenticador, TOTP). O caminho: `/oficina/login` → `/oficina/mfa` (ativar o
+aplicativo ou digitar o código) → `/oficina/registrar`.
 
-| E-mail | Senha | CNPJ |
-| --- | --- | --- |
-| `oficina.central@lastro.dev` | `lastro-demo-2026` | 11.222.333/0001-81 |
-| `auto.center@lastro.dev` | `lastro-demo-2026` | 04.252.011/0001-10 |
+O registro de serviço pede: placa → km → tipo de serviço → **itens trocados** →
+**próxima revisão** → chave da nota fiscal (NF-e de 44 dígitos ou NFS-e de 50) →
+foto do odômetro. A foto vai para `org/vin/<sha256>` no Storage privado e o servidor
+**baixa e confere** o arquivo guardado (tamanho, tipo pelos bytes, sha256) antes de
+gravar. O OCR compara o km da foto com o digitado.
 
-O fluxo é: placa → km → tipo de serviço → **itens trocados** → **próxima
-revisão** → chave da NF-e → foto do odômetro. Os itens são categorias (sem
-valor nem quantidade) e alimentam os **alertas de manutenção vencida** no
-relatório do comprador. Ao
-gravar, a oficina recebe um **recibo com o elo do registro na cadeia**
-(`/oficina/recibo/[id]`) e pode rever tudo que enviou em `/oficina/registros`.
-O registro aparece **na hora** no relatório do comprador e **não pode ser
-editado nem removido** — nem pela oficina, nem pelo administrador do banco via
-API.
-
-Não tem uma chave de NF-e à mão? O formulário tem o link **"Preencher com chave
-de demonstração"**, que gera uma chave válida com o CNPJ da própria oficina.
-
-Para gerar uma chave de NF-e válida para teste, rode
-`node --env-file=.env.local scripts/demo-registro.mjs BRA0S17 26000` (o script
-imprime a chave usada) ou use o script apenas como referência do cálculo do
-dígito verificador.
-
-Provas de segurança executáveis:
-
-```bash
-node --env-file=.env.local scripts/verify-append-only.mjs
-```
-
-Verifica, contra o banco real e com sessão de oficina válida, que UPDATE e
-DELETE são negados e que ninguém grava em nome de outra oficina.
-
-O fluxo completo pela interface (login → formulário → foto → recibo) tem teste
-de ponta a ponta em `scripts/e2e-oficina.mjs` — instruções no cabeçalho do
-arquivo.
+Ao gravar, a organização recebe um **recibo com o elo do registro na cadeia**
+(`/oficina/recibo/[id]`) e revê o que enviou em `/oficina/registros`. O evento
+aparece na hora no relatório do comprador e **não pode ser editado nem removido**:
+correção é um evento novo que aponta para o original.
 
 ## Banco de dados
 
-O Postgres do Supabase é uma das implementações de `VehicleRepository` — não uma
-dependência da interface. Para provisionar:
+O Postgres do Supabase é uma implementação das interfaces de `lib/repository/`, não
+uma dependência da tela. O esquema vive em **migrações numeradas**
+([`supabase/migrations/`](supabase/migrations/)); o seed é gerado dos fixtures.
 
-1. No SQL Editor do Supabase, rode nesta ordem:
-   [`supabase/schema.sql`](supabase/schema.sql) →
-   [`supabase/seed.sql`](supabase/seed.sql) (gerado a partir dos fixtures) →
-   [`supabase/workshop.sql`](supabase/workshop.sql) (ponta de escrita) →
-   [`supabase/seed_workshops.sql`](supabase/seed_workshops.sql) (oficinas de teste) →
-   [`supabase/interest.sql`](supabase/interest.sql) (captura de interesse) →
-   [`supabase/telemetry.sql`](supabase/telemetry.sql) (registro de consultas) →
-   [`supabase/rate_limit.sql`](supabase/rate_limit.sql) (limites de escrita pública).
-2. Copie `.env.example` para `.env.local` e preencha `SUPABASE_URL` e
-   `SUPABASE_ANON_KEY`.
+```bash
+npm run db:seed              # regera supabase/seed.sql a partir de data/vehicles
+npm run db:seed:check        # falha se o seed estiver desatualizado
+supabase start               # Supabase local (Docker): aplica migrações e seed
+npm run test:db              # testes pgTAP das regras do banco (supabase/tests)
+```
 
-A aplicação usa **somente a chave anon** — a `service_role` não existe no projeto. O Row
-Level Security define exatamente o que essa chave pode fazer:
+Para staging: `supabase link --project-ref <ref>` e `supabase db push`.
+
+A aplicação usa **somente a chave publicável** (`sb_publishable`); nenhuma chave que
+ignore RLS existe no projeto. Quem decide o que cada sessão pode fazer é o banco:
 
 | Tabela | Leitura | Escrita |
 | --- | --- | --- |
-| `vehicles`, `service_records`, `recalls`, `workshops` | pública | `INSERT` só de oficina autenticada, no próprio nome |
-| `vehicle_interest` | **nenhuma** (e-mail é dado pessoal) | `INSERT` aberto, com cota diária |
-| `search_log` | **nenhuma** | `INSERT` aberto, com cota diária |
+| `vehicles`, `recalls` | pública | só o dono do banco (seed) |
+| `vehicle_events` (o livro) | pública | `INSERT` de membro com MFA, em nome da própria organização; nunca `UPDATE`/`DELETE` |
+| `organizations` | pública só nome, tipo e cidade | só por RPC |
+| `memberships`, `contacts`, `invitations` | membros da própria organização | só por RPC |
+| `listings` | membros da revenda; público só por `share_token` (RPC) | membros com MFA |
+| `search_log`, `vehicle_interest`, `report_views`, `titular_requests` | só a organização `platform` | `INSERT` aberto, com cota diária |
 
-Em nenhuma tabela existe policy de `UPDATE` ou `DELETE` — o histórico é append-only até
-para quem tem credencial de oficina.
-
-## Publicar (Vercel)
-
-O projeto está pronto para deploy; falta apenas a autenticação da sua conta,
-que é interativa.
+Os triggers do livro impõem o carimbo de entrada, o tipo e o nome do atestador
+(vindos da organização), o CNPJ da NF-e, as regras de correção, o km monotônico e a
+cota de 50 eventos por organização por dia. A prova executável, contra um banco real:
 
 ```bash
-npx vercel login       # abre o navegador para autorizar
-npx vercel --prod      # primeira vez: aceite os padrões detectados (Next.js)
+node --env-file=.env.staging scripts/verify-rls.mjs
 ```
 
-Depois, em **Project → Settings → Environment Variables**, defina as duas
-variáveis (as mesmas do `.env.local`) e faça um redeploy:
+Variáveis e contas de teste no cabeçalho do script. **Nunca contra produção**: o livro
+é append-only e cada execução deixa um evento de teste.
+
+## Publicar (Vercel)
 
 | Variável | Observação |
 | --- | --- |
 | `SUPABASE_URL` | `https://SEU-PROJETO.supabase.co` |
-| `SUPABASE_ANON_KEY` | Apenas a chave **anon**. A `service_role` não vai para lugar nenhum. |
+| `SUPABASE_ANON_KEY` | a chave **publicável** (`sb_publishable_...`) |
+| `TURNSTILE_SITE_KEY` | pública; liga o desafio no login |
+| `TURNSTILE_SECRET_KEY` | só no servidor; sem ela o login segue sem desafio |
 
-**Sem essas variáveis o deploy funciona assim mesmo**: a consulta pública cai
-nos fixtures locais e a área da oficina exibe um aviso em vez de erro.
+Sem as variáveis do Supabase o deploy funciona assim mesmo: a consulta pública usa os
+fixtures e a área da organização explica que o banco não está configurado.
 
-### Antes de divulgar o link
-
-A demonstração é pública e as credenciais da oficina estão neste README —
-qualquer visitante pode gravar registros, e o histórico é append-only. As
-defesas já embutidas:
-
-- **Cota de 20 registros por oficina por dia**, aplicada por trigger no
-  Postgres (`supabase/workshop.sql`).
-- **Cotas nas tabelas públicas** (`supabase/rate_limit.sql`): 10 cadastros de
-  interesse por placa/dia e 30 consultas registradas por identificador/dia,
-  com tetos globais. O limite é por chave de negócio, não por visitante — o
-  projeto não guarda IP.
-- **Reset administrativo**: `supabase/reset_demo.sql` apaga os registros
-  gravados por oficinas e devolve a base ao estado semeado. Só roda com
-  credencial de administrador — a aplicação não consegue.
-
-Se o link for divulgado amplamente, prefira um projeto Supabase separado para
-a demo, mantendo o de desenvolvimento intacto.
+Ordem do primeiro deploy com o modelo v2: criar o projeto Supabase (região
+`sa-east-1`), `supabase db push`, configurar as variáveis na Vercel, rodar o
+`verify-rls.mjs` contra o staging e só então mergear na `main`, que publica em
+produção.
 
 ## O que medir com a PoC no ar
 

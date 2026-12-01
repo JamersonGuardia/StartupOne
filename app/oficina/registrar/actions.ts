@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { classifyIdentifier } from "@/domain/plate";
 import { evaluateServiceEntry } from "@/domain/serviceEntry";
 import { compareOdometerReading } from "@/domain/odometerReading";
+import { buildPhotoPath } from "@/domain/photoEvidence";
 import { requireWriter } from "@/lib/oficina/guard";
 import { serviceFormSchema } from "@/lib/oficina/formSchema";
 import {
@@ -13,9 +14,9 @@ import {
   describeRejection,
 } from "@/lib/oficina/messages";
 import { inspectOdometerPhoto } from "@/lib/oficina/photo";
-import { uploadOdometerPhoto } from "@/lib/oficina/upload";
 import {
   createEventWriter,
+  createPhotoStorage,
   fiscalDocValidator,
   odometerReader,
   vehicleRepository,
@@ -25,12 +26,6 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export interface RegisterState {
   errors: string[];
 }
-
-const MIME: Record<string, string> = {
-  jpg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
 
 export async function registerServiceAction(
   _prev: RegisterState,
@@ -91,18 +86,32 @@ export async function registerServiceAction(
   }
 
   // Caminho do Storage (spec §4.3): organização / veículo / hash do arquivo.
+  // Depois do envio, o servidor baixa e confere o que ficou guardado: é isso
+  // que vai para o livro, não o que o formulário disse.
   const supabase = await createSupabaseServerClient();
-  const path = `${org.id}/${history.vehicle.vin}/${photo.hash}.${photo.extension}`;
-  const upload = await uploadOdometerPhoto(supabase, path, photo.bytes, MIME[photo.extension]);
-  if (!upload.ok) {
+  const storage = createPhotoStorage(supabase);
+  const location = {
+    orgId: org.id,
+    vin: history.vehicle.vin,
+    hash: photo.hash,
+    extension: photo.extension,
+  };
+  const path = buildPhotoPath(location);
+  const stored =
+    path !== null && (await storage.upload(location, photo.bytes))
+      ? await storage.verify(path)
+      : null;
+  if (path === null) {
+    return { errors: ["Não foi possível enviar a foto. Tente de novo."] };
+  }
+  if (stored === null || !stored.ok) {
     return { errors: ["Não foi possível enviar a foto. Tente de novo."] };
   }
 
   // Best-effort: leitura impossível não impede o registro, só deixa de
   // atestar a correspondência entre a foto e o km digitado.
-  const startedAt = Date.now();
-  const reading = await odometerReader.read(photo.bytes);
-  const comparison = compareOdometerReading(parsed.data.odometerKm, reading);
+  const reading = await odometerReader.read(stored.bytes);
+  const comparison = compareOdometerReading(parsed.data.odometerKm, reading.km);
 
   const result = await createEventWriter(supabase).recordService({
     orgId: org.id,
@@ -114,12 +123,13 @@ export async function registerServiceAction(
     items: parsed.data.items,
     nextServiceKm: parsed.data.nextServiceKm,
     fiscalDoc: { kind: fiscalDoc.kind, key: fiscalDoc.key },
-    photo: { path, hash: photo.hash },
+    photo: { path, hash: stored.location.hash },
     ocr: {
       km: comparison.readKm,
       match: comparison.match,
-      provider: "tesseract",
-      latencyMs: Date.now() - startedAt,
+      provider: reading.provider,
+      confidence: reading.confidence,
+      latencyMs: reading.latencyMs,
     },
   });
   if (result.status === "rejected") {
