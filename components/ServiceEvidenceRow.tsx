@@ -6,7 +6,7 @@ interface ServiceEvidenceRowProps {
 }
 
 /**
- * Evidência fiscal do registro. A chave da NF-e vai mascarada e a foto não é
+ * Evidência fiscal do registro. A chave da nota vai mascarada e a foto não é
  * publicada — só o hash, que prova que a imagem existe e não foi trocada.
  */
 export function ServiceEvidenceRow({ evidence }: ServiceEvidenceRowProps) {
@@ -21,12 +21,15 @@ export function ServiceEvidenceRow({ evidence }: ServiceEvidenceRowProps) {
           >
             <path d="M6 2h9l5 5v15H6V2Zm8 1.5V8h4.5L14 3.5ZM8 11h8v1.5H8V11Zm0 4h8v1.5H8V15Z" />
           </svg>
-          NF-e <span className="font-mono">{maskNfeKey(evidence.nfeKey)}</span>
+          {evidence.fiscalDocKind === "nfe" ? "NF-e" : "NFS-e"}{" "}
+          <span className="font-mono">{maskNfeKey(evidence.fiscalDocKey)}</span>
         </span>
-        <span className="text-slate-500">
-          emitente{" "}
-          <span className="font-mono">{formatCnpj(evidence.emitterCnpj)}</span>
-        </span>
+        {evidence.emitterCnpj !== null && (
+          <span className="text-slate-500">
+            emitente{" "}
+            <span className="font-mono">{formatCnpj(evidence.emitterCnpj)}</span>
+          </span>
+        )}
         <span className="text-slate-500">
           foto do odômetro{" "}
           <span className="font-mono">{evidence.photoHash.slice(0, 12)}…</span>

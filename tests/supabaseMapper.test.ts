@@ -1,79 +1,122 @@
 import { describe, expect, it } from "vitest";
-import { toBrasiliaDay } from "@/domain/calendarDay";
 import {
-  toRecordedAt,
   toVehicleHistory,
-  type ServiceRecordRow,
+  type VehicleEventRow,
   type VehicleRow,
 } from "@/lib/repository/supabaseMapper";
 import { vehicleHistorySchema } from "@/lib/schema";
 
-function row(recordedAt: string): ServiceRecordRow {
+function eventRow(change: Partial<VehicleEventRow> = {}): VehicleEventRow {
   return {
-    id: "evento-1",
-    service_date: "2025-02-20",
-    recorded_at: recordedAt,
-    odometer_km: 20180,
-    workshop: "Oficina Teste",
-    attestor: "independent_workshop",
+    id: "6f1d2c3b-0000-4000-8000-000000000001",
+    event_type: "service",
     service_type: "scheduled_maintenance",
-    description: null,
-    service_items: null,
+    service_date: "2025-02-20",
+    recorded_at: "2025-02-21T13:45:12.123456-03:00",
+    odometer_km: 20180,
+    attestor_type: "independent_workshop",
+    attestor_name: "Oficina Teste",
+    description: "",
+    service_items: [],
     next_service_km: null,
-    nfe_key: null,
-    nfe_emitter_cnpj: null,
-    nfe_cnpj_mismatch: null,
+    fiscal_doc_kind: "none",
+    fiscal_doc_key: null,
+    fiscal_doc_emitter_cnpj: null,
+    fiscal_doc_cnpj_mismatch: false,
+    fiscal_doc_status: "not_provided",
     odometer_photo_hash: null,
     odometer_ocr_match: null,
+    ...change,
   };
 }
 
-function vehicle(recordedAt: string): VehicleRow {
-  return {
+function parse(events: VehicleEventRow[]) {
+  const row: VehicleRow = {
     vin: "9BWZZZ377VT004251",
     plate: "BRA0S17",
     make: "Volkswagen",
     model: "T-Cross",
     model_year: 2023,
     color: "Cinza",
-    service_records: [row(recordedAt)],
+    vehicle_events: events,
     recalls: [],
   };
+  return vehicleHistorySchema.parse(toVehicleHistory(row));
 }
 
-describe("toRecordedAt", () => {
-  it("transforma o dia sem hora da coluna atual num instante do mesmo dia", () => {
-    const instant = toRecordedAt("2025-02-21");
-    expect(instant).toBe("2025-02-21T12:00:00-03:00");
-    expect(toBrasiliaDay(instant)).toBe("2025-02-21");
+describe("toVehicleHistory (modelo v2)", () => {
+  it("traduz um serviço e mantém o carimbo completo", () => {
+    const [event] = parse([eventRow()]).events;
+    expect(event).toMatchObject({
+      serviceType: "scheduled_maintenance",
+      workshop: "Oficina Teste",
+      recordedAt: "2025-02-21T13:45:12.123456-03:00",
+    });
+    expect(event.evidence).toBeUndefined();
   });
 
-  it("não altera o carimbo completo devolvido por uma coluna timestamptz", () => {
-    const instant = "2025-02-21T13:45:12.123456+00:00";
-    expect(toRecordedAt(instant)).toBe(instant);
+  it("leva registro inicial e transferência para o serviceType do domínio", () => {
+    const events = parse([
+      eventRow({ event_type: "initial_registration", service_type: null }),
+      eventRow({ event_type: "ownership_transfer", service_type: null, service_date: "2026-01-01" }),
+    ]).events;
+    expect(events.map((e) => e.serviceType)).toEqual([
+      "initial_registration",
+      "ownership_transfer",
+    ]);
   });
-});
 
-describe("toVehicleHistory", () => {
-  it("produz um histórico válido a partir da coluna de data atual", () => {
-    const history = vehicleHistorySchema.parse(
-      toVehicleHistory(vehicle("2025-02-21")),
+  it("aceita a loja de seminovos como atestadora", () => {
+    expect(parse([eventRow({ attestor_type: "reseller" })]).events[0].attestor).toBe(
+      "reseller",
     );
-    expect(history.events).toHaveLength(1);
-    expect(toBrasiliaDay(history.events[0].recordedAt)).toBe("2025-02-21");
   });
 
-  it("produz um histórico válido a partir de um timestamptz", () => {
-    const history = vehicleHistorySchema.parse(
-      toVehicleHistory(vehicle("2025-02-22T01:00:00+00:00")),
-    );
-    expect(history.events[0].recordedAt).toBe("2025-02-22T01:00:00+00:00");
+  it("monta a evidência de uma NFS-e, que não traz emitente", () => {
+    const [event] = parse([
+      eventRow({
+        fiscal_doc_kind: "nfse",
+        fiscal_doc_key: "1".repeat(50),
+        fiscal_doc_status: "structure_valid",
+        odometer_photo_hash: "a".repeat(64),
+        odometer_ocr_match: "match",
+      }),
+    ]).events;
+    expect(event.evidence).toEqual({
+      fiscalDocKind: "nfse",
+      fiscalDocKey: "1".repeat(50),
+      emitterCnpj: null,
+      cnpjMismatch: false,
+      photoHash: "a".repeat(64),
+      photoReading: "match",
+    });
   });
 
-  it("recusa um carimbo sem offset: o instante ficaria ambíguo", () => {
-    const result = vehicleHistorySchema.safeParse(
-      toVehicleHistory(vehicle("2025-02-21T13:45:12")),
-    );
-    expect(result.success).toBe(false);
+  it("ordena os eventos pela data do serviço", () => {
+    const events = parse([
+      eventRow({ id: "b", service_date: "2025-06-01" }),
+      eventRow({ id: "a", service_date: "2024-06-01" }),
+    ]).events;
+    expect(events.map((e) => e.id)).toEqual(["a", "b"]);
+  });
+
+  it("ignora tipos de evento que o relatório ainda não exibe, sem derrubar o histórico", () => {
+    const events = parse([
+      eventRow({ id: "a" }),
+      eventRow({ id: "b", event_type: "stock_entry", service_type: null }),
+    ]).events;
+    expect(events.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("não mostra como evidência uma nota cancelada", () => {
+    const [event] = parse([
+      eventRow({
+        fiscal_doc_kind: "nfse",
+        fiscal_doc_key: "1".repeat(50),
+        fiscal_doc_status: "cancelled",
+        odometer_photo_hash: "a".repeat(64),
+      }),
+    ]).events;
+    expect(event.evidence).toBeUndefined();
   });
 });

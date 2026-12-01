@@ -5,35 +5,36 @@ import { redirect } from "next/navigation";
 import { classifyIdentifier } from "@/domain/plate";
 import { evaluateServiceEntry } from "@/domain/serviceEntry";
 import { compareOdometerReading } from "@/domain/odometerReading";
-import { OfflineNfeValidator } from "@/lib/nfe/NfeValidator";
-import { TesseractOdometerReader } from "@/lib/odometer/OdometerReader";
+import { buildPhotoPath } from "@/domain/photoEvidence";
+import { requireWriter } from "@/lib/oficina/guard";
 import { serviceFormSchema } from "@/lib/oficina/formSchema";
-import { describePhotoRejection, describeRejection } from "@/lib/oficina/messages";
+import {
+  describePhotoRejection,
+  describeRecordRejection,
+  describeRejection,
+} from "@/lib/oficina/messages";
 import { inspectOdometerPhoto } from "@/lib/oficina/photo";
-import { getAuthenticatedWorkshop } from "@/lib/oficina/session";
-import { uploadOdometerPhoto } from "@/lib/oficina/upload";
-import { createServiceRecordWriter, vehicleRepository } from "@/lib/repository";
+import {
+  createEventWriter,
+  createPhotoStorage,
+  fiscalDocValidator,
+  odometerReader,
+  vehicleRepository,
+} from "@/lib/repository";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export interface RegisterState {
   errors: string[];
 }
 
-const MIME: Record<string, string> = {
-  jpg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
-
 export async function registerServiceAction(
   _prev: RegisterState,
   formData: FormData,
 ): Promise<RegisterState> {
-  // A identidade vem da sessão no servidor — nunca de um campo do formulário.
-  const workshop = await getAuthenticatedWorkshop();
-  if (workshop === null) {
-    redirect("/oficina/login");
-  }
+  // A organização vem da membership da sessão, e só grava quem tem MFA. A RLS
+  // confere as duas coisas de novo no banco.
+  const member = await requireWriter();
+  const org = member.organization;
 
   // getAll: "items" chega repetido no FormData e fromEntries manteria só o
   // último valor.
@@ -49,7 +50,6 @@ export async function registerServiceAction(
   if (kind === "invalid") {
     return { errors: ["Placa ou chassi em formato inválido."] };
   }
-
   const history =
     kind === "vin"
       ? await vehicleRepository.getByVin(value)
@@ -62,11 +62,10 @@ export async function registerServiceAction(
     history.events.length > 0
       ? Math.max(...history.events.map((event) => event.odometerKm))
       : null;
-
   const decision = evaluateServiceEntry({
     odometerKm: parsed.data.odometerKm,
     nfeKey: parsed.data.nfeKey,
-    workshopCnpj: workshop.cnpj,
+    workshopCnpj: org.cnpj ?? "",
     serviceDate: parsed.data.serviceDate,
     today: new Date().toISOString().slice(0, 10),
     lastOdometerKm,
@@ -75,10 +74,10 @@ export async function registerServiceAction(
     return { errors: decision.rejections.map(describeRejection) };
   }
 
-  // Passa pelo seam da NF-e: hoje offline, amanhã SEFAZ, sem mudar esta tela.
-  const nfe = await new OfflineNfeValidator().validate(decision.nfeKey);
-  if (!nfe.valid) {
-    return { errors: ["Chave da NF-e inválida."] };
+  // Costura do documento fiscal: hoje offline, no piloto online.
+  const fiscalDoc = await fiscalDocValidator.validate(decision.nfeKey);
+  if (!fiscalDoc.valid) {
+    return { errors: ["Chave da nota fiscal inválida."] };
   }
 
   const photo = await inspectOdometerPhoto(formData.get("photo") as File | null);
@@ -86,47 +85,58 @@ export async function registerServiceAction(
     return { errors: [describePhotoRejection(photo.reason)] };
   }
 
+  // Caminho do Storage (spec §4.3): organização / veículo / hash do arquivo.
+  // Depois do envio, o servidor baixa e confere o que ficou guardado: é isso
+  // que vai para o livro, não o que o formulário disse.
   const supabase = await createSupabaseServerClient();
-  const path = `${workshop.id}/${history.vehicle.vin}/${photo.hash}.${photo.extension}`;
-  const upload = await uploadOdometerPhoto(
-    supabase,
-    path,
-    photo.bytes,
-    MIME[photo.extension],
-  );
-  if (!upload.ok) {
-    return { errors: [`Falha ao enviar a foto: ${upload.message}`] };
+  const storage = createPhotoStorage(supabase);
+  const location = {
+    orgId: org.id,
+    vin: history.vehicle.vin,
+    hash: photo.hash,
+    extension: photo.extension,
+  };
+  const path = buildPhotoPath(location);
+  const stored =
+    path !== null && (await storage.upload(location, photo.bytes))
+      ? await storage.verify(path)
+      : null;
+  if (path === null) {
+    return { errors: ["Não foi possível enviar a foto. Tente de novo."] };
+  }
+  if (stored === null || !stored.ok) {
+    return { errors: ["Não foi possível enviar a foto. Tente de novo."] };
   }
 
-  // Confere se o número na foto bate com o digitado. Best-effort: leitura
-  // impossível não impede o registro, só deixa de atestar a correspondência.
-  const reading = await new TesseractOdometerReader().read(photo.bytes);
-  const comparison = compareOdometerReading(parsed.data.odometerKm, reading);
+  // Best-effort: leitura impossível não impede o registro, só deixa de
+  // atestar a correspondência entre a foto e o km digitado.
+  const reading = await odometerReader.read(stored.bytes);
+  const comparison = compareOdometerReading(parsed.data.odometerKm, reading.km);
 
-  const result = await createServiceRecordWriter(supabase).recordService({
+  const result = await createEventWriter(supabase).recordService({
+    orgId: org.id,
     vin: history.vehicle.vin,
-    workshopId: workshop.id,
     odometerKm: parsed.data.odometerKm,
     serviceDate: parsed.data.serviceDate,
     serviceType: parsed.data.serviceType,
     description: parsed.data.description,
     items: parsed.data.items,
     nextServiceKm: parsed.data.nextServiceKm,
-    workshopName: workshop.name,
-    nfeKey: decision.nfeKey,
-    nfeEmitterCnpj: decision.emitterCnpj,
-    nfeCnpjMismatch: decision.cnpjMismatch,
-    odometerPhotoPath: path,
-    odometerPhotoHash: photo.hash,
-    odometerOcrKm: comparison.readKm,
-    odometerOcrMatch: comparison.match,
+    fiscalDoc: { kind: fiscalDoc.kind, key: fiscalDoc.key },
+    photo: { path, hash: stored.location.hash },
+    ocr: {
+      km: comparison.readKm,
+      match: comparison.match,
+      provider: reading.provider,
+      confidence: reading.confidence,
+      latencyMs: reading.latencyMs,
+    },
   });
-
-  if (result.status === "failed") {
-    return { errors: [`Não foi possível gravar o registro: ${result.message}`] };
+  if (result.status === "rejected") {
+    return { errors: [describeRecordRejection(result.reason)] };
   }
 
   revalidatePath("/consulta");
   // Recibo antes do relatório: a oficina precisa ver o que gravou.
-  redirect(`/oficina/recibo/${result.recordId}`);
+  redirect(`/oficina/recibo/${result.eventId}`);
 }

@@ -8,20 +8,21 @@ import type { VehicleRepository } from "./VehicleRepository";
  * Lê o histórico do Supabase (Postgres). Mesma interface do repositório de
  * fixtures — trocar um pelo outro não toca em nada de app/ ou components/.
  *
- * Usa a chave ANON com Row Level Security: as policies só permitem SELECT,
- * então nem a aplicação nem o navegador conseguem escrever. A service_role
- * nunca entra no código.
+ * Usa a chave publicável com Row Level Security: para quem não tem sessão as
+ * policies só permitem SELECT. Nenhuma chave que ignore RLS entra no código.
  */
 
 const SELECT = `
   vin, plate, make, model, model_year, color,
-  service_records ( id, service_date, recorded_at, odometer_km, workshop,
-                    attestor, service_type, description, service_items,
-                    next_service_km, nfe_key,
-                    nfe_emitter_cnpj, nfe_cnpj_mismatch, odometer_photo_hash,
-                    odometer_ocr_match ),
+  vehicle_events ( id, event_type, service_type, service_date, recorded_at,
+                   odometer_km, attestor_type, attestor_name, description,
+                   service_items, next_service_km, fiscal_doc_kind,
+                   fiscal_doc_key, fiscal_doc_emitter_cnpj,
+                   fiscal_doc_cnpj_mismatch, fiscal_doc_status,
+                   odometer_photo_hash,
+                   odometer_ocr_match ),
   recalls ( id, code, announced_at, system, description, status,
-            resolved_by_record_id )
+            resolved_by_event_id )
 `;
 
 export class SupabaseVehicleRepository implements VehicleRepository {

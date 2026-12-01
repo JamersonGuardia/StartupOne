@@ -1,22 +1,18 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { WorkshopRecordRow } from "@/components/oficina/WorkshopRecordRow";
-import { getAuthenticatedWorkshop } from "@/lib/oficina/session";
-import { createWorkshopRecordsReader } from "@/lib/repository";
+import { requireMember } from "@/lib/oficina/guard";
+import { createOrganizationEventsReader } from "@/lib/repository";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Meus registros — Lastro" };
 
 export default async function RegistrosPage() {
-  const workshop = await getAuthenticatedWorkshop();
-  if (workshop === null) {
-    redirect("/oficina/login");
-  }
+  const member = await requireMember();
 
   const supabase = await createSupabaseServerClient();
-  const records = await createWorkshopRecordsReader(supabase).listByWorkshop(
-    workshop.id,
-  );
+  const records = await createOrganizationEventsReader(
+    supabase,
+  ).listByOrganization(member.organization.id);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -28,7 +24,7 @@ export default async function RegistrosPage() {
           <p className="mt-1 text-sm text-slate-600">
             {records.length === 0
               ? "Nenhum serviço registrado ainda."
-              : `${records.length} ${records.length === 1 ? "serviço registrado" : "serviços registrados"} por ${workshop.name}.`}
+              : `${records.length} ${records.length === 1 ? "serviço registrado" : "serviços registrados"} por ${member.organization.displayName}.`}
           </p>
         </div>
         <Link

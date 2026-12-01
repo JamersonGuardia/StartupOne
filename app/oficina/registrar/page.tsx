@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { logoutAction } from "@/app/oficina/login/actions";
 import { ServiceForm } from "@/components/oficina/ServiceForm";
 import { classifyIdentifier } from "@/domain/plate";
-import { getAuthenticatedWorkshop } from "@/lib/oficina/session";
+import { requireWriter } from "@/lib/oficina/guard";
 import { formatCnpj } from "@/lib/format";
 import { vehicleRepository } from "@/lib/repository";
 
@@ -16,10 +15,7 @@ interface RegistrarPageProps {
 export default async function RegistrarPage({
   searchParams,
 }: RegistrarPageProps) {
-  const workshop = await getAuthenticatedWorkshop();
-  if (workshop === null) {
-    redirect("/oficina/login");
-  }
+  const { organization } = await requireWriter();
 
   const { placa } = await searchParams;
   const raw = Array.isArray(placa) ? placa[0] : placa;
@@ -40,7 +36,8 @@ export default async function RegistrarPage({
             Registrar serviço
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            {workshop.name} · CNPJ {formatCnpj(workshop.cnpj)}
+            {organization.displayName}
+            {organization.cnpj !== null && ` · CNPJ ${formatCnpj(organization.cnpj)}`}
           </p>
         </div>
         <div className="flex items-center gap-4">
@@ -70,7 +67,7 @@ export default async function RegistrarPage({
       <div className="card mt-5 p-6">
         <ServiceForm
           query={raw ?? ""}
-          workshopCnpj={workshop.cnpj}
+          workshopCnpj={organization.cnpj ?? ""}
           today={new Date().toISOString().slice(0, 10)}
           vehicle={
             history === null

@@ -17,7 +17,8 @@ function event(id: string, date: string, withEvidence = false): VehicleEvent {
     ...(withEvidence
       ? {
           evidence: {
-            nfeKey: "1".repeat(44),
+            fiscalDocKind: "nfe",
+            fiscalDocKey: "1".repeat(44),
             emitterCnpj: "11222333000181",
             cnpjMismatch: false,
             photoHash: "a".repeat(64),

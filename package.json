@@ -8,9 +8,14 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:seed": "node scripts/generate-seed.mjs",
+    "db:seed:check": "node scripts/generate-seed.mjs --check",
+    "test:db": "supabase test db",
+    "verify:rls": "node scripts/verify-rls.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.15.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.2",
     "@vercel/analytics": "2.0.1",

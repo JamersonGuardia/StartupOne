@@ -2,11 +2,12 @@ import {
   consolidateReadings,
   extractOdometerCandidates,
 } from "@/domain/odometerReading";
+import { readingConfidence } from "@/domain/ocrCascade";
 import { prepareVariants, type VariantName } from "./preprocess";
 
 /**
  * Leitura do km na foto do odômetro, atrás de uma interface — mesmo padrão
- * do NfeValidator e do VehicleRepository.
+ * do FiscalDocValidator e do VehicleRepository. Composto em lib/repository/index.ts.
  *
  * HOJE (`TesseractOdometerReader`): OCR local, sem serviço externo nem custo
  * por chamada. Tenta variantes da mesma imagem (crua, contraste, invertida,
@@ -19,36 +20,37 @@ import { prepareVariants, type VariantName } from "./preprocess";
  */
 export interface OdometerReading {
   km: number | null;
-  /** Qual variante da imagem produziu a leitura — útil para calibrar. */
-  variant: VariantName | null;
+  /** 0 a 1: quanto a leitura merece confiança (ver domain/ocrCascade.ts). */
+  confidence: number;
+  /** Quem leu: grava no evento para calibrar a cascata com dado real. */
+  provider: string;
+  /** Qual variante da imagem produziu a leitura local — útil para calibrar. */
+  variant?: VariantName | null;
 }
 
 export interface OdometerReader {
-  read(image: Uint8Array): Promise<number | null>;
-  /** Igual a `read`, mas conta como chegou lá. Usado no benchmark. */
-  readDetailed(image: Uint8Array): Promise<OdometerReading>;
+  read(image: Uint8Array): Promise<OdometerReading>;
 }
+
+const PROVIDER = "tesseract";
+const UNREAD: OdometerReading = { km: null, confidence: 0, provider: PROVIDER, variant: null };
 
 /** Acima disso a espera atrapalha os 30 segundos da oficina. */
 const TIMEOUT_MS = 15_000;
 
 export class TesseractOdometerReader implements OdometerReader {
-  async read(image: Uint8Array): Promise<number | null> {
-    return (await this.readDetailed(image)).km;
-  }
-
-  async readDetailed(image: Uint8Array): Promise<OdometerReading> {
+  async read(image: Uint8Array): Promise<OdometerReading> {
     try {
       return await Promise.race([
         this.recognize(image),
         new Promise<OdometerReading>((resolve) =>
-          setTimeout(() => resolve({ km: null, variant: null }), TIMEOUT_MS),
+          setTimeout(() => resolve(UNREAD), TIMEOUT_MS),
         ),
       ]);
     } catch {
       // Qualquer falha (módulo ausente, memória, imagem inválida) degrada
       // para "não consegui ler". O registro segue seu caminho.
-      return { km: null, variant: null };
+      return UNREAD;
     }
   }
 
@@ -88,7 +90,12 @@ export class TesseractOdometerReader implements OdometerReader {
       }
 
       const km = consolidateReadings(perVariant);
-      return { km, variant: km === null ? null : winner };
+      return {
+        km,
+        confidence: readingConfidence(perVariant, km),
+        provider: PROVIDER,
+        variant: km === null ? null : winner,
+      };
     } finally {
       await worker.terminate();
     }
