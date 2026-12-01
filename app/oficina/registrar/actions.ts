@@ -110,9 +110,8 @@ export async function registerServiceAction(
 
   // Best-effort: leitura impossível não impede o registro, só deixa de
   // atestar a correspondência entre a foto e o km digitado.
-  const startedAt = Date.now();
   const reading = await odometerReader.read(stored.bytes);
-  const comparison = compareOdometerReading(parsed.data.odometerKm, reading);
+  const comparison = compareOdometerReading(parsed.data.odometerKm, reading.km);
 
   const result = await createEventWriter(supabase).recordService({
     orgId: org.id,
@@ -128,8 +127,9 @@ export async function registerServiceAction(
     ocr: {
       km: comparison.readKm,
       match: comparison.match,
-      provider: "tesseract",
-      latencyMs: Date.now() - startedAt,
+      provider: reading.provider,
+      confidence: reading.confidence,
+      latencyMs: reading.latencyMs,
     },
   });
   if (result.status === "rejected") {

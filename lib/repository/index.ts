@@ -12,10 +12,9 @@ import type { FiscalDocValidator } from "./FiscalDocValidator";
 import { OfflineFiscalDocValidator } from "./OfflineFiscalDocValidator";
 import type { RiskBureau } from "./RiskBureau";
 import { FixtureRiskBureau } from "./FixtureRiskBureau";
-import {
-  TesseractOdometerReader,
-  type OdometerReader,
-} from "@/lib/odometer/OdometerReader";
+import { TesseractOdometerReader } from "@/lib/odometer/OdometerReader";
+import { ClaudeOdometerReader } from "@/lib/odometer/ClaudeOdometerReader";
+import { CascadeOdometerReader } from "@/lib/odometer/CascadeOdometerReader";
 
 // ── PONTO DE COMPOSIÇÃO ─────────────────────────────────────────────────
 // O ÚNICO lugar do sistema que decide qual implementação de
@@ -61,7 +60,15 @@ export function createPhotoStorage(client: SupabaseClient): PhotoStorage {
 // real) é mudar uma linha aqui; a tela não percebe.
 export const fiscalDocValidator: FiscalDocValidator =
   new OfflineFiscalDocValidator();
-export const odometerReader: OdometerReader = new TesseractOdometerReader();
+// Cascata de OCR (A11): Tesseract sempre; o leitor de visão só existe com
+// ANTHROPIC_API_KEY no servidor e só é chamado com leitura local fraca.
+const visionKey = process.env.ANTHROPIC_API_KEY;
+export const odometerReader = new CascadeOdometerReader(
+  new TesseractOdometerReader(),
+  visionKey !== undefined && visionKey !== ""
+    ? new ClaudeOdometerReader(visionKey)
+    : null,
+);
 export const riskBureau: RiskBureau = new FixtureRiskBureau();
 
 /** Leitura dos eventos da própria organização — também por requisição. */
