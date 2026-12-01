@@ -26,6 +26,8 @@ import type { ListingRepository } from "./ListingRepository";
 import { SupabaseListingRepository } from "./SupabaseListingRepository";
 import type { ReportViewRecorder } from "./ReportViewRecorder";
 import { SupabaseReportViewRecorder } from "./SupabaseReportViewRecorder";
+import type { RenaveImporter } from "./RenaveImporter";
+import { CanonicalRenaveImporter } from "./CanonicalRenaveImporter";
 
 // ── PONTO DE COMPOSIÇÃO ─────────────────────────────────────────────────
 // O ÚNICO lugar do sistema que decide qual implementação de
@@ -114,7 +116,11 @@ export function createMetricsReader(client: SupabaseClient): MetricsReader {
 }
 
 export type { MetricsReader } from "./MetricsReader";
+/** Importação RENAVE da revenda: hoje o formato canônico Lastro (CSV). */
+export const renaveImporter: RenaveImporter = new CanonicalRenaveImporter();
+
 export type { VehicleRepository } from "./VehicleRepository";
+export type { RenaveImporter, RenaveImportResult } from "./RenaveImporter";
 export type {
   EventWriter,
   NewServiceEventInput,
