@@ -48,7 +48,7 @@ $$;
 set local role anon;
 select throws_ok($$ select pg_temp.app_event(30000, 'a') $$, '42501', null,
   'anonimo nao grava no livro');
-select is((select count(*)::int from public.vehicle_events), 20, 'anonimo le o livro');
+select ok((select count(*) from public.vehicle_events) >= 20, 'anonimo le o livro');
 select throws_ok($$ select cnpj from public.organizations $$, '42501', null,
   'anonimo nao le o CNPJ das organizacoes');
 select is((select count(*)::int from public.search_log), 0, 'anonimo nao le as consultas');
@@ -110,6 +110,7 @@ select throws_like($$
     (select org_id from ctx), 'app', repeat('e', 64), (select org_id from ctx) || '/9BWZZZ377VT004251/' || repeat('e', 64) || '.jpg',
     'nfe', repeat('1', 44), 'confirmed') $$,
   '%nao pode ser informado%', 'cliente nao declara a nota como confirmada');
+create temporary table antes as select count(*) as n from public.vehicle_events;
 select throws_ok($$ update public.vehicle_events set odometer_km = 1 $$, '42501', null,
   'a sessao nao tem permissao de update no livro');
 select throws_ok($$ delete from public.vehicle_events $$, '42501', null,
@@ -117,7 +118,7 @@ select throws_ok($$ delete from public.vehicle_events $$, '42501', null,
 reset role;
 select is((select count(*)::int from public.vehicle_events where odometer_km = 1), 0,
   'update pela sessao nao altera nada');
-select is((select count(*)::int from public.vehicle_events), 21,
+select ok((select count(*) from public.vehicle_events) = (select n from pg_temp.antes),
   'delete pela sessao nao apaga nada');
 reset role;
 

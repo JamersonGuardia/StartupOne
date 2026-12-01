@@ -26,61 +26,63 @@ Três mecanismos elevam o custo da fraude:
    **antes de existir** — no domínio e, sobretudo, por trigger no Postgres, que
    vale mesmo para quem chamar a API direto.
 
-## Superfície de escrita (etapa 2)
+## Superfície de escrita (modelo v2)
 
-- **`workshop_id` vem sempre de `auth.uid()` no servidor**, nunca de campo de
-  formulário. A policy de `INSERT` exige `workshop_id = auth.uid()` — o banco
-  recusa gravar em nome de outra oficina mesmo que o código tentasse.
-- **Append-only de verdade:** existem policies de `SELECT` e `INSERT`; **não
-  existe policy de `UPDATE` nem de `DELETE`**. Provado por
-  `scripts/verify-append-only.mjs`, que roda contra o banco real com uma sessão
-  de oficina válida.
-- **Foto do odômetro em bucket privado.** Pode capturar interior do veículo,
-  pessoas ou local. O relatório público mostra apenas o **hash sha256**, que prova
-  que a evidência existe e não foi trocada. O caminho no Storage é o próprio hash
-  (endereçado por conteúdo) e não há policy de `UPDATE`: foto enviada não é
-  substituída.
-- **Upload validado no servidor:** tipo, tamanho (8 MB) e *magic number* do
-  arquivo — o `content-type` declarado pelo cliente não é confiável. O hash é
-  calculado no servidor.
-- **NF-e é dado sensível.** Guarda-se a chave e o CNPJ emitente; o relatório
-  público exibe a chave **mascarada** e o CNPJ do emitente (dado público de
-  empresa), nunca o documento fiscal completo.
-- **Mensagem de login genérica**, para não revelar quais e-mails existem.
+- **Quem atesta é sempre uma organização**, e ela vem da membership de
+  `auth.uid()` no servidor (`lib/oficina/session.ts`), nunca de campo de
+  formulário. A policy de `INSERT` do livro exige `attestor_org_id` entre as
+  organizações ativas do usuário **e sessão `aal2`** (MFA TOTP verificado).
+- **O que decide a confiança é carimbado pelo banco** (trigger
+  `stamp_vehicle_event`): hora de entrada, autor, tipo e nome do atestador
+  (cadastrados por nós na organização), CNPJ embutido na NF-e e a divergência
+  com o da organização. O status `confirmed` da nota só vem do servidor (C13).
+- **Append-only de verdade:** sem policy de `UPDATE`/`DELETE` e com os grants de
+  escrita revogados; correção é um evento novo, do mesmo veículo e da mesma
+  organização, em até 30 dias, uma única vez (índice único). Provado por
+  `supabase/tests/*.sql` (pgTAP) e por `scripts/verify-rls.mjs` contra o banco
+  real, com sessões de verdade.
+- **Foto do odômetro em bucket privado**, no caminho `org/vin/<sha256>.<ext>`,
+  com policy restrita à pasta da própria organização. O banco recusa evento
+  cuja foto não exista no bucket nesse caminho, e o servidor baixa o objeto e
+  confere tamanho, tipo pelos bytes e sha256 antes de gravar
+  (`PhotoStorage.verify`). O relatório público mostra só o hash.
+- **NF-e é dado sensível.** O relatório exibe a chave **mascarada**; a NFS-e não
+  traz emitente na chave, então nenhum emitente é exibido para ela.
+- **Login:** entrada só por convite (autocadastro desligado), mensagem genérica
+  para não revelar e-mails, Turnstile conferido no servidor quando configurado.
+- **Erro do banco não vai para a tela.** As actions traduzem a recusa em
+  mensagem em português (`lib/oficina/messages.ts`).
 
-## Demonstração pública
+### Limite conhecido: o resultado do OCR
 
-Com o app no ar e as credenciais de teste documentadas, a superfície de
-escrita fica aberta — e, como o histórico é append-only, registro indevido
-**não se apaga pela aplicação**. Por isso a defesa é anterior à escrita:
+O OCR roda no servidor do app, que grava com a sessão do próprio membro. Sem
+uma chave privilegiada (que o projeto proíbe), o banco não distingue o
+servidor do membro: um membro com MFA que chame a API direto consegue declarar
+que a foto "bateu". Isso fica **atestado pela organização**, como a própria
+foto, e rastreável (`created_by`). A confiança `high` só vale para concessionária
+e rede autorizada, cadastradas por nós.
 
-- **Cota de 20 registros por oficina por dia** (trigger no Postgres). Folgada
-  para uso real de MVP, estreita para quem quiser poluir a base.
-- **Reset administrativo** (`supabase/reset_demo.sql`) devolve a base ao
-  estado semeado. Exige credencial de administrador do banco.
+## Escrita pública e cotas
 
-- **Limite de escrita nas tabelas públicas** (`supabase/rate_limit.sql`): 10
-  cadastros de interesse por placa/dia e 30 consultas registradas por
-  identificador/dia, mais tetos globais diários. O limite é por chave de
-  negócio, não por pessoa — o projeto não guarda IP nem identificador de
-  visitante e não vai passar a guardar para fazer throttle. Proteção por
-  origem é camada de borda (firewall do provedor), não do banco.
+- **Cota de 50 eventos por organização por dia** de Brasília (trigger).
+- **Tabelas de insert anônimo** (`search_log`, `vehicle_interest`,
+  `report_views`, `titular_requests`) só são lidas pela organização `platform`
+  e têm cota por chave de negócio, não por pessoa: o projeto não guarda IP.
+  Proteção por origem é da borda (firewall da Vercel). O canal do titular
+  (LGPD) não tem teto global baixo, para não poder ser calado.
 
-Essa última é a assimetria que vale registrar: enquanto os dados vivem só no
-Postgres, **o dono do banco consegue apagar o que a oficina e a aplicação não
-conseguem**. É exatamente a lacuna que a ancoragem on-chain fecha na próxima
-fase. Documentar isso é mais honesto do que alegar imutabilidade absoluta.
+Assimetria que vale registrar: enquanto os dados vivem só no Postgres, **o dono
+do banco consegue apagar o que a organização e a aplicação não conseguem**. É a
+lacuna que a ancoragem on-chain fecha na próxima fase.
 
 ## Práticas gerais
 
 - **Sem segredos no repositório.** As credenciais do Supabase ficam em `.env.local`
   (o `.gitignore` cobre `.env*`); `.env.example` documenta as variáveis sem valores reais.
-- **Somente a chave anon, nunca a `service_role`.** A anon é pública por design e está
-  contida pelo Row Level Security; a `service_role` ignora RLS e não deve existir neste
-  projeto nem no ambiente de execução.
-- **Banco append-only para a aplicação.** As policies em `supabase/schema.sql` liberam
-  apenas `SELECT`. Sem policy de `INSERT`/`UPDATE`/`DELETE`, nenhuma escrita é possível
-  com a chave da aplicação — verificado na prática, não só no papel.
+- **Somente a chave publicável (`sb_publishable`).** É pública por design e está contida
+  pelo Row Level Security; nenhuma chave que ignore RLS (`service_role`, `sb_secret`)
+  existe neste projeto nem no ambiente de execução. Operação privilegiada é função
+  `security definer` com verificação explícita e `search_path` vazio.
 - **Entrada nunca é usada crua.** Placa/VIN passam por `normalizeIdentifier` +
   validação de formato (`domain/plate.ts`) antes de qualquer uso.
 - **Todo dado de fonte externa é validado por Zod** (`lib/schema.ts`) antes de ser
@@ -90,8 +92,8 @@ fase. Documentar isso é mais honesto do que alegar imutabilidade absoluta.
 - **Sem PII.** Veículos, VINs, placas e oficinas são fictícios. O VIN é tratado como
   identificador sensível: mascarado na UI e, na fase on-chain, armazenado apenas como
   hash.
-- **Headers de segurança** em `next.config.ts`: `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`.
+- **Headers de segurança** em `next.config.ts` (CSP, HSTS em produção,
+  `frame-ancestors 'none'`, Permissions-Policy e os básicos), testados no CI.
 - **Dependências mínimas e fixadas.** Apenas `zod`, `@supabase/supabase-js` e `vitest`
   além do scaffold; `.npmrc` com `save-exact=true`.
 - **Rotacionar credencial exposta.** Qualquer chave ou senha que apareça em chat, print,
