@@ -26,6 +26,8 @@ function eventRow(change: Partial<VehicleEventRow> = {}): VehicleEventRow {
     fiscal_doc_status: "not_provided",
     odometer_photo_hash: null,
     odometer_ocr_match: null,
+    corrects_event_id: null,
+    correction_reason: null,
     ...change,
   };
 }
@@ -118,5 +120,14 @@ describe("toVehicleHistory (modelo v2)", () => {
       }),
     ]).events;
     expect(event.evidence).toBeUndefined();
+  });
+
+  it("traz a correção com o evento corrigido e o motivo", () => {
+    const [, fix] = parse([
+      eventRow({ id: "a" }),
+      eventRow({ id: "b", corrects_event_id: "a", correction_reason: "km digitado errado" }),
+    ]).events;
+    expect(fix.correctsEventId).toBe("a");
+    expect(fix.correctionReason).toBe("km digitado errado");
   });
 });

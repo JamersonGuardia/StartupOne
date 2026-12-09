@@ -70,6 +70,8 @@ export const vehicleEventSchema = z.object({
   items: z.array(serviceItemSchema).optional(),
   nextServiceKm: z.number().int().min(0).optional(),
   evidence: serviceEvidenceSchema.optional(),
+  correctsEventId: z.string().min(1).optional(),
+  correctionReason: z.string().optional(),
 });
 
 export const vehicleSchema = z.object({

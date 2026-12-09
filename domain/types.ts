@@ -116,6 +116,9 @@ export interface VehicleEvent {
   nextServiceKm?: number;
   /** Presente apenas em registros gravados pela ponta de escrita. */
   evidence?: ServiceEvidence;
+  /** Correção: evento novo que aponta o original (o livro é append-only). */
+  correctsEventId?: string;
+  correctionReason?: string;
 }
 
 export type RecallStatus = "pending" | "resolved";

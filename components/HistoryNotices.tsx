@@ -24,8 +24,17 @@ function describe(issue: IntegrityIssue): string {
       return `${issue.gapMonths} meses sem nenhum registro, entre ${formatDateBR(
         issue.previousDate,
       )} e ${formatDateBR(issue.currentDate)}.`;
+    case "declared_correction":
+      return `Um registro foi corrigido por quem o gravou. Motivo declarado: “${issue.reason}”. O original continua no histórico.`;
   }
 }
+
+const NOTICE_LABEL: Record<IntegrityIssue["type"], string> = {
+  future_service_date: "Atenção",
+  backdated_event: "Atenção",
+  history_gap: "Lacuna",
+  declared_correction: "Correção",
+};
 
 export function HistoryNotices({ issues }: HistoryNoticesProps) {
   if (issues.length === 0) {
@@ -48,7 +57,7 @@ export function HistoryNotices({ issues }: HistoryNoticesProps) {
                   : "bg-slate-100 text-slate-600"
               }`}
             >
-              {issue.severity === "alert" ? "Atenção" : "Lacuna"}
+              {NOTICE_LABEL[issue.type]}
             </span>
             <span className="text-slate-700">{describe(issue)}</span>
           </li>

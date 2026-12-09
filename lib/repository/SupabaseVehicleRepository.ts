@@ -20,7 +20,7 @@ const SELECT = `
                    fiscal_doc_key, fiscal_doc_emitter_cnpj,
                    fiscal_doc_cnpj_mismatch, fiscal_doc_status,
                    odometer_photo_hash,
-                   odometer_ocr_match ),
+                   odometer_ocr_match, corrects_event_id, correction_reason ),
   recalls ( id, code, announced_at, system, description, status,
             resolved_by_event_id )
 `;

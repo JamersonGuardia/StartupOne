@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { classifyIdentifier, normalizeIdentifier } from "@/domain/plate";
 import { detectOdometerAnomalies, type AnomalyFlag } from "@/domain/anomaly";
+import { resolveCorrections } from "@/domain/corrections";
 import { detectIntegrityIssues, type IntegrityIssue } from "@/domain/integrity";
 import { buildLedgerChain, type LedgerEntry } from "@/domain/ledger";
 import {
@@ -70,11 +71,17 @@ async function lookup(rawQuery: string): Promise<VehicleReportResult> {
     return { status: "not_found", query: value };
   }
 
-  const anomalies = detectOdometerAnomalies(history.events);
+  // Alertas e resumos olham só o que vale depois das correções: um km
+  // corrigido não pode mais acusar fraude. A linha do tempo e a cadeia de
+  // hashes continuam com tudo, porque o original nunca some.
+  const { effective } = resolveCorrections(history.events);
+  const anomalies = detectOdometerAnomalies(effective);
+  // A integridade resolve as correções por conta própria: ela também precisa
+  // ver as correções para declará-las.
   const integrity = detectIntegrityIssues(history.events);
   // Data de hoje injetada na borda: o domínio não lê o relógio.
   const today = new Date().toISOString().slice(0, 10);
-  const maintenance = detectMaintenanceAlerts(history.events, today);
+  const maintenance = detectMaintenanceAlerts(effective, today);
 
   return {
     status: "found",
@@ -88,9 +95,9 @@ async function lookup(rawQuery: string): Promise<VehicleReportResult> {
       recalls: history.recalls,
       maintenance,
     }),
-    mileage: summarizeMileage(history.events),
-    ownership: summarizeOwnership(history.events),
-    coverage: summarizeCoverage(history.events, today),
+    mileage: summarizeMileage(effective),
+    ownership: summarizeOwnership(effective),
+    coverage: summarizeCoverage(effective, today),
     ledger: buildLedgerChain(history.events),
   };
 }

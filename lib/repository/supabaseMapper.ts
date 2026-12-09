@@ -23,6 +23,8 @@ export interface VehicleEventRow {
   fiscal_doc_status: string;
   odometer_photo_hash: string | null;
   odometer_ocr_match: string | null;
+  corrects_event_id: string | null;
+  correction_reason: string | null;
 }
 
 export interface RecallRow {
@@ -114,6 +116,9 @@ export function toVehicleEvent(row: VehicleEventRow): object {
       ? {}
       : { nextServiceKm: row.next_service_km }),
     ...toEvidence(row),
+    ...(row.corrects_event_id === null
+      ? {}
+      : { correctsEventId: row.corrects_event_id, correctionReason: row.correction_reason ?? "" }),
   };
 }
 
